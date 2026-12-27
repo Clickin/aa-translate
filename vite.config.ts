@@ -17,6 +17,15 @@ export default defineConfig(({ mode }) => {
     plugins: [
       {
         name: "aa-translator-api",
+        generateBundle() {
+          if (mode !== "standalone") return;
+          const tag = process.env.GITHUB_REF_TYPE === "tag" ? process.env.GITHUB_REF_NAME : "";
+          this.emitFile({
+            type: "asset",
+            fileName: "aa-build.json",
+            source: JSON.stringify({tag, built: Date.now()}),
+          });
+        },
         async configureServer(server) {
           if (mode === "pages") return;
 

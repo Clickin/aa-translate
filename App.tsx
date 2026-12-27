@@ -4,6 +4,7 @@ import { editReviewedText } from "./src/shared/review";
 import type { DragMode } from "./src/shared/manual-selection";
 import { Editor } from "./components/Editor";
 import { Toolbar } from "./components/Toolbar";
+import { ReleaseUpdate } from "./components/ReleaseUpdate";
 import { LogPanel } from "./components/LogPanel";
 import { entries, logOpen, setLogOpen, logEvent, logFailure } from "./services/diagnostics";
 import { SystemReport } from "./components/SystemReport";
@@ -43,7 +44,8 @@ import {
 } from "./src/shared/grouping";
 import { selectProfileId } from "./src/shared/profile-selection";
 import {
-  FileText,
+  ChevronDown,
+  X,
   Info,
   Activity,
   Download,
@@ -52,7 +54,6 @@ import {
   Book,
   MessageSquareQuote,
   Server,
-  CheckSquare,
   Bell,
   BellOff,
   Moon,
@@ -64,6 +65,15 @@ import { clearDraft, loadDraft, saveDraft } from "./services/draft";
 import { translationNotifier } from "./services/notificationService";
 
 type ThemeMode = "dark" | "bright";
+
+function positionMenu(event: MouseEvent & { currentTarget: HTMLButtonElement }) {
+  const button = event.currentTarget;
+  const menu = button.popoverTargetElement as HTMLElement;
+  const { bottom, left } = button.getBoundingClientRect();
+  menu.style.top = `${bottom + 6}px`;
+  menu.style.left = `${Math.max(8, Math.min(left, window.innerWidth - 232))}px`;
+  menu.style.maxHeight = `calc(100dvh - ${bottom + 14}px)`;
+}
 
 function App() {
   const restored = loadDraft();
@@ -230,6 +240,31 @@ function App() {
       totalCost: prev.totalCost + usage.cost,
     }));
   };
+
+  const hasTranslation = createMemo(() => segments().some((segment) => segment.isTranslated));
+  const [copied, setCopied] = createSignal("");
+  let copyTimer: number;
+  const copyDocument = async (original: boolean) => {
+    const text = original
+      ? segments()
+          .map((s) => s.original)
+          .join("")
+      : content();
+    const label = original ? "원문" : hasTranslation() ? "번역문" : "본문";
+    try {
+      await navigator.clipboard.writeText(text);
+      window.clearTimeout(copyTimer);
+      setCopied(label);
+      copyTimer = window.setTimeout(() => setCopied(""), 1800);
+    } catch {
+      alert(
+        "클립보드에 복사하지 못했습니다. 브라우저의 클립보드 권한과 HTTPS 또는 로컬 접속 여부를 확인하세요.",
+      );
+    }
+  };
+
+  const [fontSize, setFontSize] = createSignal(16);
+  const zoom = (delta: number) => setFontSize((size) => Math.min(32, Math.max(10, size + delta)));
 
   const handleDownload = () => {
     const text = content();
@@ -495,6 +530,7 @@ function App() {
     window.clearTimeout(saveTimer);
     saveTimer = undefined;
     setDraftStatus("");
+    setCopied("");
     setContent("");
     setFileName("");
     setSelection(null);
@@ -508,172 +544,34 @@ function App() {
   );
 
   return (
-    <div class="aa-app flex h-screen w-full flex-col">
-      <header class="aa-header flex min-h-14 shrink-0 flex-wrap items-center justify-between gap-2 border-b px-3 py-2 sm:px-6 z-20">
-        <div class="flex min-w-0 items-center gap-3">
-          <div class="aa-brand-mark rounded-md p-1.5">
-            <FileText class="w-5 h-5" />
-          </div>
-          <div class="min-w-0">
-            <div class="flex items-center gap-2">
-              <h1 class="aa-title font-bold leading-none">AA Translator</h1>
-              <a
-                class="aa-linkish text-xs"
-                href={`https://github.com/Clickin/aa-translate/tree/${import.meta.env.VITE_SOURCE_REVISION}`}
-                target="_blank"
-                rel="noopener noreferrer"
-              >
-                소스 · AGPL-3.0-only
-              </a>
-            </div>
-            <div class="flex min-w-0 items-center gap-2 mt-0.5">
-              <span class="aa-muted max-w-[150px] truncate font-mono text-[10px] sm:max-w-[260px]">
-                {useHdTrans()
-                  ? isTranslating()
-                    ? "hdTrans · 사전 로드 및 번역 중…"
-                    : "hdTrans · 로컬 WASM"
-                  : activeProfile()
-                    ? activeProfile().provider === "chatgpt"
-                      ? `ChatGPT 구독 / ${activeProfile().model || "자동"}`
-                      : `${activeProfile().provider} / ${activeProfile().model}`
-                    : "NO PROFILE"}
-              </span>
-              <Show when={!useHdTrans() && activeProfile()?.provider === "chatgpt"}>
-                <a
-                  class="aa-linkish"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  href="https://chatgpt.com/settings/usage"
-                >
-                  사용량 관리
-                </a>
-              </Show>
-              <span class="aa-rule h-2.5 w-0.5"></span>
-              <button
-                onClick={() => setIsStatsOpen(true)}
-                class="aa-linkish flex items-center gap-1 font-mono text-[10px] transition-colors"
-                title="예상 비용 보기"
-              >
-                <Coins class="w-3 h-3" />${apiStats().totalCost.toFixed(6)} (예상)
-              </button>
-            </div>
-          </div>
+    <div class="aa-app flex h-dvh w-full flex-col">
+      <header class="aa-header flex shrink-0 flex-wrap items-center gap-1 border-b px-2 py-2 text-xs sm:px-4">
+        <div class="mr-2 flex items-center gap-2">
+          <span class="rounded-md bg-[var(--aa-accent)] px-1.5 py-1 font-mono text-sm font-bold tracking-tight text-white">
+            AA
+          </span>
+          <h1 class="hidden text-sm font-semibold sm:block">
+            <span class="sr-only">AA </span>Translator
+          </h1>
         </div>
-
-        <div class="flex flex-wrap items-center justify-end gap-2 sm:gap-4">
-          <div class="flex flex-wrap items-center justify-end gap-2">
-            <select
-              aria-label="번역 엔진"
-              class="aa-input rounded px-2 py-1.5 text-xs"
-              disabled={isTranslating()}
-              value={useHdTrans() ? "hdtrans" : "api"}
-              onChange={(event) => {
-                const engine = event.currentTarget.value;
-                setUseHdTrans(engine === "hdtrans");
-                localStorage.setItem("aat_engine", engine);
-              }}
-            >
-              <option value="api">
-                {activeProfile()?.provider === "chatgpt" ? "AI · ChatGPT 구독" : "AI · API 프로필"}
-              </option>
-              <option value="hdtrans">hdTrans · 기계번역</option>
-            </select>
-            <Show when={useHdTrans()}>
-              <a
-                class="aa-linkish text-xs"
-                href="./hdtrans/about.html"
-                target="_blank"
-                rel="noopener noreferrer"
-                title="최초 번역 시 약 26 MB 다운로드 · 소스 및 라이선스"
-              >
-                hdTrans 안내
-              </a>
-            </Show>
-            <button
-              onClick={() => {
-                const next = setIsNotificationEnabled((enabled) => !enabled);
-                if (next) {
-                  void translationNotifier.requestPermission(true);
-                }
-              }}
-              class={`aa-button flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs transition-colors sm:px-3 ${isNotificationEnabled() ? "aa-button-active" : ""}`}
-              title={isNotificationEnabled() ? "번역 완료 알림 끄기" : "번역 완료 알림 켜기"}
-            >
-              {isNotificationEnabled() ? (
-                <Bell class="w-3.5 h-3.5" />
-              ) : (
-                <BellOff class="w-3.5 h-3.5" />
-              )}
-              <span class="hidden sm:inline">알림</span>
+        <Show when={content() || fileName()}>
+          <button popovertarget="aa-file" onClick={positionMenu} class="aa-nav">
+            파일
+            <ChevronDown class="size-3" />
+          </button>
+          <div
+            id="aa-file"
+            popover="auto"
+            aria-label="파일"
+            class="aa-panel aa-header-menu fixed inset-auto m-0 w-56 max-w-[95vw] overflow-y-auto rounded-lg p-1.5 shadow-xl"
+          >
+            <button onClick={handleDownload} disabled={!content()} title="번역된 파일 다운로드">
+              <Download class="size-4" />
+              TXT 다운로드
             </button>
-            <button
-              onClick={() => setIsProfileOpen(true)}
-              class={`aa-button flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs transition-colors sm:px-3 ${activeProfile() ? "aa-button-active" : ""}`}
-              title="Provider Profile 설정"
-            >
-              <Server class="w-3.5 h-3.5" />
-              <span class="hidden sm:inline">Profile</span>
-            </button>
-            <button
-              onClick={() => setIsDictOpen(true)}
-              class="aa-button flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs transition-colors sm:px-3"
-              title="번역 사전 설정"
-            >
-              <Book class="w-3.5 h-3.5" />
-              <span class="hidden sm:inline">사전</span>
-            </button>
-            <button
-              onClick={() => setIsPromptOpen(true)}
-              class="aa-button flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs transition-colors sm:px-3"
-              title="번역 프롬프트 설정"
-            >
-              <MessageSquareQuote class="w-3.5 h-3.5" />
-              <span class="hidden sm:inline">프롬프트</span>
-            </button>
-            <button
-              onClick={() => setLogOpen(!logOpen())}
-              aria-expanded={logOpen() ? "true" : "false"}
-              class="aa-button flex items-center gap-1 rounded px-2.5 py-1.5 text-xs"
-              title="실시간 진단 로그"
-            >
-              로그
-              <Show when={entries().filter((e) => e.level === "오류").length}>
-                {(count) => (
-                  <span class="font-bold" style={{ color: "var(--aa-danger)" }}>
-                    오류 {count()}
-                  </span>
-                )}
-              </Show>
-            </button>
-            <button
-              onClick={() => setIsReportOpen(true)}
-              class="aa-button flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs transition-colors sm:px-3"
-              title="시스템 로직 보기"
-            >
-              <Activity class="w-3.5 h-3.5" />
-              <span class="hidden sm:inline">Logic</span>
-            </button>
-            <button
-              onClick={() => setIsChangelogOpen(true)}
-              class="aa-button flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs transition-colors sm:px-3"
-              title="업데이트 내역 보기"
-            >
-              <History class="w-3.5 h-3.5" />
-              <span class="hidden sm:inline">History</span>
-            </button>
-            <button
-              onClick={() => setThemeMode((mode) => (mode === "dark" ? "bright" : "dark"))}
-              class="aa-button flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs transition-colors sm:px-3"
-              title={themeMode() === "dark" ? "밝은 모드로 전환" : "어두운 모드로 전환"}
-            >
-              {themeMode() === "dark" ? <Sun class="w-3.5 h-3.5" /> : <Moon class="w-3.5 h-3.5" />}
-              <span class="hidden sm:inline">{themeMode() === "dark" ? "Bright" : "Dark"}</span>
-            </button>
-          </div>
-
-          {content() && viewMode() === "smart" && (
-            <>
-              <SelectionRules selected={segments()} />
+            <ImageExport content={content()} fileName={fileName()} />
+            <Show when={content() && viewMode() === "smart"}>
+              <hr />
               <ExternalJob
                 segments={segments()}
                 fileName={fileName()}
@@ -685,55 +583,195 @@ function App() {
                 busy={isTranslating()}
                 onApply={applyBatch}
               />
-              <button
-                disabled={isTranslating()}
-                onClick={handleSelectAllJapanese}
-                class="aa-button-primary flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-medium transition-colors sm:px-3"
-                title="모든 일본어 텍스트 선택"
-              >
-                <CheckSquare class="w-3.5 h-3.5" />
-                <span class="hidden sm:inline">자동 선택</span>
-              </button>
-            </>
-          )}
-          {content() && <ImageExport content={content()} fileName={fileName()} />}
-
-          {(content() || fileName()) && (
-            <button
-              onClick={handleDownload}
-              class="aa-button-primary flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-medium transition-colors sm:px-3"
-              title="번역된 파일 다운로드"
-            >
-              <Download class="w-3.5 h-3.5" />
-              <span>다운로드</span>
-            </button>
-          )}
-
-          {fileName() && (
-            <span class="aa-chip hidden max-w-[150px] truncate rounded px-3 py-1 font-mono text-xs md:inline-block">
-              {fileName()}
-            </span>
-          )}
-          {fileName() && (
-            <span
-              class="aa-muted text-xs"
-              role="status"
-              title="이 브라우저에 최근 문서 한 개를 저장합니다."
-            >
-              {draftStatus()}
-            </span>
-          )}
-          {fileName() && (
-            <button
-              onClick={handleClear}
-              class="aa-button-danger rounded px-2 py-1 text-xs transition-colors"
-            >
+            </Show>
+            <hr />
+            <button class="aa-button-danger" onClick={handleClear}>
+              <X class="size-4" />
               닫기
             </button>
-          )}
+          </div>
+        </Show>
+        <button popovertarget="aa-settings" onClick={positionMenu} class="aa-nav">
+          설정
+          <ChevronDown class="size-3" />
+        </button>
+        <div
+          id="aa-settings"
+          popover="auto"
+          aria-label="설정"
+          class="aa-panel aa-header-menu fixed inset-auto m-0 w-56 max-w-[95vw] overflow-y-auto rounded-lg p-1.5 shadow-xl"
+        >
+          <button
+            popovertarget="aa-settings"
+            popovertargetaction="hide"
+            onClick={() => setIsProfileOpen(true)}
+            title="Provider Profile 설정"
+          >
+            <Server class="size-4" />
+            프로필
+          </button>
+          <button
+            popovertarget="aa-settings"
+            popovertargetaction="hide"
+            onClick={() => setIsDictOpen(true)}
+            title="번역 사전 설정"
+          >
+            <Book class="size-4" />
+            사전
+          </button>
+          <button
+            popovertarget="aa-settings"
+            popovertargetaction="hide"
+            onClick={() => setIsPromptOpen(true)}
+            title="번역 프롬프트 설정"
+          >
+            <MessageSquareQuote class="size-4" />
+            프롬프트
+          </button>
+          <Show when={content() && viewMode() === "smart"}>
+            <SelectionRules selected={segments()} />
+          </Show>
+          <hr />
+          <button
+            onClick={() => {
+              if (setIsNotificationEnabled((enabled) => !enabled))
+                void translationNotifier.requestPermission(true);
+            }}
+            aria-pressed={isNotificationEnabled() ? "true" : "false"}
+          >
+            {isNotificationEnabled() ? <Bell class="size-4" /> : <BellOff class="size-4" />}완료
+            알림 {isNotificationEnabled() ? "켜짐" : "꺼짐"}
+          </button>
+          <button onClick={() => setThemeMode((mode) => (mode === "dark" ? "bright" : "dark"))}>
+            {themeMode() === "dark" ? <Sun class="size-4" /> : <Moon class="size-4" />}
+            {themeMode() === "dark" ? "밝은 모드" : "어두운 모드"}
+          </button>
+          <hr />
+          <button
+            popovertarget="aa-settings"
+            popovertargetaction="hide"
+            onClick={() => setIsStatsOpen(true)}
+            title="예상 비용 보기"
+          >
+            <Coins class="size-4" />
+            예상 비용 · ${apiStats().totalCost.toFixed(6)}
+          </button>
+          <Show when={!useHdTrans() && activeProfile()?.provider === "chatgpt"}>
+            <a
+              class="aa-linkish"
+              target="_blank"
+              rel="noopener noreferrer"
+              href="https://chatgpt.com/settings/usage"
+            >
+              사용량 관리
+            </a>
+          </Show>
+          <Show when={useHdTrans()}>
+            <a
+              class="aa-linkish text-xs"
+              href="./hdtrans/about.html"
+              target="_blank"
+              rel="noopener noreferrer"
+              title="최초 번역 시 약 26 MB 다운로드 · 소스 및 라이선스"
+            >
+              hdTrans 안내
+            </a>
+          </Show>
+          <button
+            popovertarget="aa-settings"
+            popovertargetaction="hide"
+            onClick={() => setIsReportOpen(true)}
+            title="시스템 로직 보기"
+          >
+            <Activity class="size-4" />
+            시스템 정보
+          </button>
+          <button
+            popovertarget="aa-settings"
+            popovertargetaction="hide"
+            onClick={() => setIsChangelogOpen(true)}
+            title="업데이트 내역 보기"
+          >
+            <History class="size-4" />
+            업데이트 내역
+          </button>
+        </div>
+        <button
+          onClick={() => setLogOpen(!logOpen())}
+          aria-expanded={logOpen() ? "true" : "false"}
+          class="aa-nav"
+          title="실시간 진단 로그"
+        >
+          로그
+          <Show when={entries().filter((e) => e.level === "오류").length}>
+            {(count) => (
+              <span class="font-bold" style={{ color: "var(--aa-danger)" }}>
+                오류 {count()}
+              </span>
+            )}
+          </Show>
+        </button>
+        <div class="ml-auto flex flex-wrap items-center gap-2">
+          <select
+            aria-label="번역 엔진"
+            class="aa-input rounded px-2 py-1.5 text-xs"
+            disabled={isTranslating()}
+            value={useHdTrans() ? "hdtrans" : "api"}
+            onChange={(event) => {
+              const engine = event.currentTarget.value;
+              setUseHdTrans(engine === "hdtrans");
+              localStorage.setItem("aat_engine", engine);
+            }}
+          >
+            <option value="api">
+              {activeProfile()?.provider === "chatgpt" ? "AI · ChatGPT 구독" : "AI · API 프로필"}
+            </option>
+            <option value="hdtrans">hdTrans · 기계번역</option>
+          </select>
+          <Show when={content()}>
+            <div class="flex gap-1 text-xs" aria-live="polite">
+              <button
+                class="aa-button rounded px-2 py-1.5"
+                title="현재 문서 전체 복사 (미번역 부분 포함)"
+                onClick={() => copyDocument(false)}
+              >
+                {hasTranslation() ? "번역문" : "본문"}{" "}
+                {copied() && copied() !== "원문" ? "복사됨" : "복사"}
+              </button>
+              <Show when={hasTranslation()}>
+                <button
+                  class="aa-button rounded px-2 py-1.5"
+                  title="번역한 대사를 원문으로 되돌린 문서 전체 복사"
+                  onClick={() => copyDocument(true)}
+                >
+                  원문 {copied() === "원문" ? "복사됨" : "복사"}
+                </button>
+              </Show>
+            </div>
+          </Show>
         </div>
       </header>
+      {import.meta.env.MODE === "standalone" && location.hostname === "127.0.0.1" && (
+        <ReleaseUpdate />
+      )}
       <LogPanel />
+      <Show when={fileName() || content()}>
+        <Toolbar
+          onAutoSelect={handleSelectAllJapanese}
+          selection={selection()}
+          isTranslating={isTranslating() || (useHdTrans() && !localDictionaries())}
+          onTranslate={handleRawTranslate}
+          onClearSelection={() => setSelection(null)}
+          lastTranslation={lastTranslated()}
+          onUndo={handleUndo}
+          viewMode={viewMode()}
+          onChangeViewMode={setViewMode}
+          smartSelectionCount={segments().filter((s) => s.isSelected && !s.isTranslated).length}
+          onSmartTranslate={handleSmartTranslate}
+          dragMode={dragMode()}
+          onToggleDragMode={toggleDragMode}
+        />
+      </Show>
 
       <main class="aa-main relative flex-1 overflow-hidden">
         <Show
@@ -741,6 +779,8 @@ function App() {
           fallback={<FileUpload onFileLoaded={handleFileLoaded} />}
         >
           <Editor
+            fontSize={fontSize()}
+            onZoom={zoom}
             content={content()}
             fileName={fileName()}
             onChange={setContent}
@@ -755,20 +795,52 @@ function App() {
         </Show>
       </main>
 
-      <Toolbar
-        selection={selection()}
-        isTranslating={isTranslating() || (useHdTrans() && !localDictionaries())}
-        onTranslate={handleRawTranslate}
-        onClearSelection={() => setSelection(null)}
-        lastTranslation={lastTranslated()}
-        onUndo={handleUndo}
-        viewMode={viewMode()}
-        onChangeViewMode={setViewMode}
-        smartSelectionCount={segments().filter((s) => s.isSelected && !s.isTranslated).length}
-        onSmartTranslate={handleSmartTranslate}
-        dragMode={dragMode()}
-        onToggleDragMode={toggleDragMode}
-      />
+      <footer class="aa-header aa-muted flex shrink-0 items-center gap-1 border-t px-2 py-1 text-[11px] sm:gap-3">
+        <Show when={fileName()}>
+          <span title={fileName()} class="hidden max-w-52 truncate sm:block">
+            {fileName()}
+          </span>
+          <span class="shrink-0" role="status" title="이 브라우저에 최근 문서 한 개를 저장합니다.">
+            {draftStatus()}
+          </span>
+        </Show>
+        <Show when={fileName() || content()}>
+          <div class="aa-editor-control flex shrink-0 items-center rounded">
+            <button class="px-2 py-0.5" aria-label="글자 작게" onClick={() => zoom(-1)}>
+              A−
+            </button>
+            <span class="tabular-nums">{fontSize()}px</span>
+            <button class="px-2 py-0.5" aria-label="글자 크게" onClick={() => zoom(1)}>
+              A+
+            </button>
+          </div>
+        </Show>
+        <div class="ml-auto min-w-0 truncate">
+          <span class="aa-muted max-w-[150px] truncate font-mono text-[10px] sm:max-w-[260px]">
+            {useHdTrans()
+              ? isTranslating()
+                ? "hdTrans · 사전 로드 및 번역 중…"
+                : "hdTrans · 로컬 WASM"
+              : activeProfile()
+                ? activeProfile().provider === "chatgpt"
+                  ? `ChatGPT 구독 / ${activeProfile().model || "자동"}`
+                  : `${activeProfile().provider} / ${activeProfile().model}`
+                : "프로필 미설정"}
+          </span>
+        </div>
+        <a
+          class="aa-linkish shrink-0"
+          href={`https://github.com/Clickin/aa-translate/tree/${import.meta.env.VITE_SOURCE_REVISION}`}
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          소스<span class="hidden sm:inline"> · AGPL-3.0-only</span>
+        </a>
+        <button popovertarget="aa-guide" class="aa-linkish flex shrink-0 items-center gap-1">
+          <Info class="size-3.5" />
+          도움말
+        </button>
+      </footer>
 
       <SystemReport isOpen={isReportOpen()} onClose={() => setIsReportOpen(false)} />
       <UsageStats isOpen={isStatsOpen()} onClose={() => setIsStatsOpen(false)} stats={apiStats()} />
@@ -809,43 +881,38 @@ function App() {
         onFetchModels={fetchProfileModels}
       />
 
-      <div class="fixed bottom-4 right-4 z-40">
-        <div class="group relative">
-          <div class="aa-button cursor-help rounded-full p-2 shadow-lg">
-            <Info class="w-5 h-5" />
+      <div
+        id="aa-guide"
+        popover="auto"
+        class="aa-panel fixed inset-auto bottom-10 right-2 m-0 max-h-[80dvh] w-80 max-w-[95vw] overflow-auto rounded-lg p-4 text-xs shadow-xl"
+      >
+        <p class="aa-title mb-2 font-bold">사용 가이드</p>
+        <div class="space-y-2">
+          <div>
+            <span class="aa-linkish font-semibold">선택 모드</span>
+            <p>번역문에 마우스를 올리거나 편집 모드에서 단어를 선택하면 원문을 볼 수 있습니다.</p>
+            <p>1 가로 · 2 세로 · 3 해제. 같은 키를 다시 누르거나 Esc로 클릭 선택으로 돌아갑니다.</p>
+            <p class="mt-1">
+              가로·세로로 선택하고 [해제]를 켠 뒤 잘못 잡힌 글자만 드래그해 빼세요. 세로쓰기는 한
+              열씩 지정하세요. 반복되는 오인식은 [설정 → 선택 규칙]에서 제외할 수 있습니다.
+            </p>
           </div>
-          <div class="aa-panel pointer-events-none absolute bottom-full right-0 mb-2 w-72 rounded-md p-4 text-xs opacity-0 shadow-xl transition-opacity group-hover:pointer-events-auto group-hover:opacity-100">
-            <p class="aa-title mb-2 font-bold">사용 가이드</p>
-            <div class="space-y-2">
-              <div>
-                <span class="aa-linkish font-semibold">선택 모드</span>
-                <p>
-                  번역문에 마우스를 올리거나 편집 모드에서 단어를 선택하면 원문을 볼 수 있습니다.
-                </p>
-                <p>
-                  1 가로 · 2 세로 · 3 해제. 같은 키를 다시 누르거나 Esc로 클릭 선택으로 돌아갑니다.
-                </p>
-                <p class="mt-1">
-                  가로·세로로 선택하고 [해제]를 켠 뒤 잘못 잡힌 글자만 드래그해 빼세요. 세로쓰기는
-                  한 열씩 지정하세요. 반복되는 오인식은 [선택 규칙]에서 제외할 수 있습니다.
-                </p>
-              </div>
-              <div>
-                <span class="font-semibold" style={{ color: "var(--aa-success)" }}>
-                  사전 기능
-                </span>
-                <p>상단의 [사전] 메뉴에서 나만의 번역 규칙을 추가하고 저장/복원할 수 있습니다.</p>
-              </div>
-              <div>
-                <span class="font-semibold" style={{ color: "var(--aa-warn)" }}>
-                  Profile
-                </span>
-                <p>
-                  API 번역은 [Profile]에서 설정합니다. hdTrans는 키 없이 브라우저에서 실행하며 첫
-                  번역 시 엔진과 사전(약 26 MB)을 받습니다. AI 프롬프트는 적용되지 않습니다.
-                </p>
-              </div>
-            </div>
+          <div>
+            <span class="font-semibold" style={{ color: "var(--aa-success)" }}>
+              사전 기능
+            </span>
+            <p>
+              상단의 [설정 → 사전] 메뉴에서 나만의 번역 규칙을 추가하고 저장/복원할 수 있습니다.
+            </p>
+          </div>
+          <div>
+            <span class="font-semibold" style={{ color: "var(--aa-warn)" }}>
+              Profile
+            </span>
+            <p>
+              API 번역은 [설정 → 프로필]에서 설정합니다. hdTrans는 키 없이 브라우저에서 실행하며 첫
+              번역 시 엔진과 사전(약 26 MB)을 받습니다. AI 프롬프트는 적용되지 않습니다.
+            </p>
           </div>
         </div>
       </div>

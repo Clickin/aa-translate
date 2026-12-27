@@ -52,7 +52,7 @@ export const SelectionRules = (props: { selected: TextSegment[] }) => {
         aria-label="자동 선택 규칙"
       >
         <ListChecks class="w-3.5 h-3.5" />
-        <span class="hidden sm:inline">선택 규칙</span>
+        <span>선택 규칙</span>
       </button>
       <dialog
         ref={(el) => {

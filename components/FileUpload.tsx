@@ -50,34 +50,35 @@ export const FileUpload = (props: FileUploadProps) => {
 
   return (
     <div
-      class="flex flex-col items-center justify-center h-full w-full p-8 relative"
+      class="aa-welcome relative flex h-full w-full flex-col items-center overflow-auto px-5 py-8 text-center"
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
+      <h2 class="mt-auto mb-5 text-xl font-semibold tracking-tight">번역할 문서 열기</h2>
       <label
         for="file-upload"
         class={[
-          "aa-panel flex h-64 w-full max-w-2xl cursor-pointer flex-col items-center justify-center rounded-md border-2 border-dashed transition-all duration-300 group relative z-10",
+          "aa-panel relative flex w-full max-w-lg cursor-pointer flex-col items-center justify-center rounded-xl border-dashed p-4 transition-colors group focus-within:outline",
           isDragging()
             ? "scale-[1.02] border-[var(--aa-accent)] shadow-xl"
             : "hover:border-[var(--aa-accent)]",
         ]}
       >
-        <div class="aa-muted pointer-events-none flex flex-col items-center justify-center pt-5 pb-6 group-hover:text-[var(--aa-accent)]">
+        <div class="pointer-events-none flex flex-col items-center justify-center py-5">
           <Upload
-            class={`w-12 h-12 mb-4 transition-transform duration-300 ${isDragging() ? "scale-110 text-[var(--aa-accent)]" : ""}`}
+            class={`aa-linkish size-8 mb-4 transition-transform duration-300 ${isDragging() ? "scale-110 text-[var(--aa-accent)]" : ""}`}
           />
-          <p class="mb-2 text-lg font-semibold">
-            {isDragging() ? "파일을 여기에 놓으세요" : "텍스트 파일(.txt) 업로드"}
+          <p class="mb-2 text-base font-semibold">
+            {isDragging() ? "파일을 여기에 놓으세요" : "파일을 끌어 놓거나 클릭하세요"}
           </p>
-          <p class="text-sm opacity-70">클릭하거나 파일을 드래그하여 AA 파일을 여세요</p>
+          <p class="aa-muted text-xs">TXT · MLT · AST &nbsp; / &nbsp; UTF-8</p>
         </div>
         <input
           id="file-upload"
           type="file"
           accept=".txt,.mlt,.ast"
-          class="hidden"
+          class="sr-only"
           onChange={handleFileChange}
         />
       </label>
@@ -86,17 +87,13 @@ export const FileUpload = (props: FileUploadProps) => {
         <div class="absolute inset-0 bg-[var(--aa-accent-soft)] pointer-events-none z-0" />
       )}
 
-      <div class="mt-8 flex flex-col items-center gap-4 relative z-10">
+      <div class="mt-5 mb-auto relative z-10">
         <button
           onClick={() => props.onFileLoaded("", "new_file.txt")}
-          class="aa-button rounded px-6 py-2 text-sm font-medium transition-colors"
+          class="aa-button-primary rounded-md px-6 py-2.5 text-sm font-medium transition-colors"
         >
-          빈 파일로 시작하기 (직접 붙여넣기)
+          빈 문서로 시작
         </button>
-        <p class="aa-subtle max-w-md text-center text-sm">
-          팁: .txt 파일이 깨져 보인다면 UTF-8로 저장 후 업로드해주세요. (Shift-JIS 등의 인코딩 이슈
-          방지)
-        </p>
       </div>
     </div>
   );

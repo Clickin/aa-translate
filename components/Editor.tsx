@@ -16,6 +16,8 @@ import { editReviewedText, restoreReviewedText, reviewAt, reviewPairs } from "..
 import SegmentationWorker from "../workers/segmentation.worker?worker";
 
 interface EditorProps {
+  fontSize: number;
+  onZoom: (delta: number) => void;
   content: string;
   fileName?: string;
   onChange: (newContent: string) => void;
@@ -29,7 +31,6 @@ interface EditorProps {
 }
 
 export const Editor = (props: EditorProps) => {
-  const [fontSize, setFontSize] = createSignal(16);
   const pairs = createMemo(() => reviewPairs(props.segments));
   const [preview, setPreview] = createSignal<{
     id: string;
@@ -167,7 +168,7 @@ export const Editor = (props: EditorProps) => {
   const handleWheel = (e: WheelEvent) => {
     if (e.ctrlKey) {
       e.preventDefault();
-      setFontSize((prev) => Math.min(Math.max(10, prev - Math.sign(e.deltaY)), 32));
+      props.onZoom(-Math.sign(e.deltaY));
     }
   };
 
@@ -268,24 +269,6 @@ export const Editor = (props: EditorProps) => {
 
   return (
     <div class="relative w-full h-full flex flex-col">
-      <div class="aa-editor-control absolute top-2 right-4 z-10 flex gap-2 rounded-md p-1 backdrop-blur">
-        <button
-          onClick={() => setFontSize((f) => Math.max(10, f - 1))}
-          class="rounded px-2 py-1 text-xs"
-        >
-          A-
-        </button>
-        <span class={["px-2 py-1 text-xs", { "font-mono": props.viewMode === "viewer" }]}>
-          {fontSize()}px
-        </span>
-        <button
-          onClick={() => setFontSize((f) => Math.min(32, f + 1))}
-          class="rounded px-2 py-1 text-xs"
-        >
-          A+
-        </button>
-      </div>
-
       <Show when={preview()?.mode === props.viewMode && pairs().get(preview().id)}>
         {(pair) => (
           <div
@@ -314,7 +297,7 @@ export const Editor = (props: EditorProps) => {
           <div
             class="w-full h-full p-4 overflow-auto whitespace-pre font-aa leading-tight select-text text-[#2e2e2e]"
             style={{
-              "font-size": `${fontSize()}px`,
+              "font-size": `${props.fontSize}px`,
               "background-color": getViewerBackgroundColor(),
             }}
             onWheel={handleWheel}
@@ -351,7 +334,7 @@ export const Editor = (props: EditorProps) => {
             onWheel={handleWheel}
             spellcheck={false}
             class="aa-editor w-full h-full p-4 resize-none focus:outline-none font-aa leading-tight"
-            style={{ "font-size": `${fontSize()}px` }}
+            style={{ "font-size": `${props.fontSize}px` }}
           />
         </Match>
         <Match when={props.viewMode === "smart"}>
@@ -360,7 +343,7 @@ export const Editor = (props: EditorProps) => {
               "aa-editor relative h-full w-full overflow-auto whitespace-pre p-4 font-aa leading-tight select-none touch-none",
               { "cursor-crosshair": !!props.dragMode },
             ]}
-            style={{ "font-size": `${fontSize()}px` }}
+            style={{ "font-size": `${props.fontSize}px` }}
             onWheel={handleWheel}
             onScroll={dismiss}
             onPointerDown={handlePointerDown}

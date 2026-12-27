@@ -13,6 +13,14 @@ const url = server.resolvedUrls!.local[0];
 const browser = await chromium.launch({ channel: "chrome" });
 try {
   const page = await browser.newPage();
+  await page
+    .context()
+    .grantPermissions(["clipboard-read", "clipboard-write"], { origin: new URL(url).origin });
+  const checkCopy = async (label: string, expected: string) => {
+    await page.getByRole("button", { name: label + " 복사", exact: true }).click();
+    await page.getByRole("button", { name: label + " 복사됨", exact: true }).waitFor();
+    assert.equal(await page.evaluate(() => navigator.clipboard.readText()), expected);
+  };
   const requests: string[] = [];
   const errors: string[] = [];
   page.on("pageerror", (error) => errors.push(error.message));
@@ -37,14 +45,19 @@ try {
     return route.continue();
   });
   await page.goto(url);
-  await page.getByTitle("Provider Profile 설정").click();
+  const openSettings = async (title: string) => {
+    await page.getByRole("button", { name: "설정", exact: true }).click();
+    await page.getByTitle(title).click();
+    await page.locator("#aa-settings").waitFor({ state: "hidden", timeout: 2000 });
+  };
+  await openSettings("Provider Profile 설정");
   assert.ok(await page.locator('option[value="chatgpt"]').isDisabled());
   await page.reload();
   const logButton = page.getByTitle("실시간 진단 로그");
   const log = page.getByRole("log", { name: "작업 기록" });
   const engine = page.getByLabel("번역 엔진", { exact: true });
   await engine.selectOption("hdtrans");
-  await page.getByTitle("번역 사전 설정").click();
+  await openSettings("번역 사전 설정");
   await page.getByLabel("hdTrans 사전 추가").setInputFiles([
     {
       name: "words.tsv",
@@ -66,17 +79,18 @@ try {
   await page.getByText("사전 저장 중…").waitFor({ state: "hidden" });
   await page.getByRole("button", { name: "설정 저장 및 닫기" }).click();
   await page.reload();
-  await page.getByTitle("번역 사전 설정").click();
+  await openSettings("번역 사전 설정");
   await page.getByText("words.tsv · hdTrans").waitFor({ timeout: 5000 });
   await page.getByText("UserDict_example.txt · Ehnd").waitFor();
   await page.getByRole("button", { name: "설정 저장 및 닫기" }).click();
   assert.ok(!requests.some((path) => path.includes("/hdtrans/")));
   await logButton.click();
   await log.getByText(/앱 시작 · Pages/).waitFor();
+  const source = "　 /\\  \n今日は本を読みます。\nやる夫は本を読みます。\n学生です。\n先生です。";
   await page.locator("#file-upload").setInputFiles({
     name: "aa.txt",
     mimeType: "text/plain",
-    buffer: Buffer.from("今日は本を読みます。\nやる夫は本を読みます。\n学生です。\n先生です。"),
+    buffer: Buffer.from(source),
   });
   await page.getByText("今日は本を読みます。", { exact: true }).first().waitFor();
   await page.getByTitle("모든 일본어 텍스트 선택").click();
@@ -85,6 +99,19 @@ try {
   await page.getByText("야루오는 책을 읽습니다.", { exact: true }).first().waitFor();
   await page.getByText("학우입니다.", { exact: true }).first().waitFor();
   await page.getByText("스승님입니다.", { exact: true }).first().waitFor();
+  await checkCopy(
+    "번역문",
+    "　 /\\  \n오늘은 책을 읽습니다.\n야루오는 책을 읽습니다.\n학우입니다.\n스승님입니다.",
+  );
+  await checkCopy("원문", source);
+  await page.setViewportSize({ width: 375, height: 667 });
+  await page.getByRole("button", { name: "파일", exact: true }).click();
+  await page.getByRole("button", { name: "PNG", exact: true }).waitFor({ timeout: 2500 });
+  assert.ok(
+    await page.locator("#aa-file").evaluate((el) => el.getBoundingClientRect().right <= innerWidth),
+  );
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 1280, height: 720 });
   const tooltip = page.getByRole("tooltip");
   const translated = page.locator(".aa-aa-translated").filter({ hasText: "학우입니다." });
   await translated.hover();
@@ -133,6 +160,7 @@ try {
   await tooltip.getByText("今日は本を読みます。", { exact: true }).waitFor({ timeout: 3000 });
   await page.getByTitle("텍스트 편집 모드").click();
   const status = page.getByRole("status");
+  await checkCopy("원문", "今日は本を読みます。");
   await editor.fill("첫 번째 편집");
   await editor.fill("마지막 편집");
   await status.getByText("임시 저장 대기 중").waitFor();
@@ -154,7 +182,7 @@ try {
   await page.keyboard.press("3");
   assert.equal(await activeTool.count(), 0);
   await page.keyboard.press("1");
-  await page.getByTitle("번역 사전 설정").click();
+  await openSettings("번역 사전 설정");
   await page.keyboard.press("2");
   await page.getByRole("button", { name: "설정 저장 및 닫기" }).click();
   assert.equal(await activeTool.getAttribute("aria-keyshortcuts"), "1");
@@ -165,15 +193,16 @@ try {
   await page.reload();
   await page.locator(".aa-aa-selected").waitFor();
   assert.equal(await page.locator(".aa-aa-selected").innerText(), "今日は本を読みます。");
+  await page.getByRole("button", { name: "파일", exact: true }).click();
   await page.getByRole("button", { name: "닫기", exact: true }).click();
   await page.locator("#file-upload").waitFor({ state: "attached" });
   await page.reload();
   await page.locator("#file-upload").waitFor({ state: "attached" });
-  await page.getByTitle("번역 사전 설정").click();
+  await openSettings("번역 사전 설정");
   await page.getByRole("button", { name: "words.tsv 제거" }).click();
   await page.getByText("words.tsv · hdTrans").waitFor({ state: "detached" });
   await page.reload();
-  await page.getByTitle("번역 사전 설정").click();
+  await openSettings("번역 사전 설정");
   await page.getByText("UserDict_example.txt · Ehnd").waitFor();
   assert.equal(await page.getByText("words.tsv · hdTrans").count(), 0);
   assert.deepEqual(errors, []);

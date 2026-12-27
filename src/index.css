@@ -2,51 +2,51 @@
 
 :root {
   color-scheme: dark;
-  --aa-bg: #11151a;
-  --aa-main: #151a20;
-  --aa-surface: #1b2229;
-  --aa-surface-raised: #222b33;
-  --aa-surface-soft: #182027;
-  --aa-border: #33414c;
-  --aa-border-strong: #4a5b68;
-  --aa-text: #e6edf2;
-  --aa-muted: #94a3ad;
-  --aa-subtle: #687782;
-  --aa-editor-bg: #171d23;
-  --aa-editor-text: #d5dde4;
-  --aa-aa-muted: #8c99a5;
-  --aa-accent: #0f766e;
-  --aa-accent-hover: #115e59;
-  --aa-accent-soft: rgba(15, 118, 110, 0.18);
-  --aa-selected: #0f766e;
-  --aa-selected-shadow: rgba(15, 118, 110, 0.36);
-  --aa-warn: #d99a2b;
-  --aa-success: #26a269;
-  --aa-danger: #dc5f5f;
+  --aa-bg: #121214;
+  --aa-main: #161618;
+  --aa-surface: #1d1d20;
+  --aa-surface-raised: #27272b;
+  --aa-surface-soft: #18181b;
+  --aa-border: #35353b;
+  --aa-border-strong: #53535c;
+  --aa-text: #ededf0;
+  --aa-muted: #bdbdc7;
+  --aa-subtle: #9999a6;
+  --aa-editor-bg: #151517;
+  --aa-editor-text: #dedee3;
+  --aa-aa-muted: #a2a2ac;
+  --aa-accent: #5856cb;
+  --aa-accent-hover: #6461d8;
+  --aa-accent-soft: rgba(139, 139, 255, 0.15);
+  --aa-selected: #42438a;
+  --aa-selected-shadow: rgba(146, 150, 255, 0.38);
+  --aa-warn: #efbb68;
+  --aa-success: #a1d790;
+  --aa-danger: #ff878c;
 }
 
 :root[data-theme="bright"] {
   color-scheme: light;
-  --aa-bg: #eef1f3;
-  --aa-main: #f6f7f8;
+  --aa-bg: #f0f0f3;
+  --aa-main: #f7f7fa;
   --aa-surface: #ffffff;
-  --aa-surface-raised: #f8fafb;
-  --aa-surface-soft: #edf2f4;
-  --aa-border: #cbd5dc;
-  --aa-border-strong: #9aa8b2;
-  --aa-text: #172027;
-  --aa-muted: #54636f;
-  --aa-subtle: #7b8993;
-  --aa-editor-bg: #fbfcfc;
-  --aa-editor-text: #1d2730;
-  --aa-aa-muted: #687783;
-  --aa-accent: #0f766e;
-  --aa-accent-hover: #0d5f59;
-  --aa-accent-soft: rgba(15, 118, 110, 0.12);
-  --aa-selected: #0d9488;
-  --aa-selected-shadow: rgba(13, 148, 136, 0.24);
+  --aa-surface-raised: #f8f8fb;
+  --aa-surface-soft: #eeeef5;
+  --aa-border: #d4d4df;
+  --aa-border-strong: #a2a2b1;
+  --aa-text: #21212b;
+  --aa-muted: #565666;
+  --aa-subtle: #666677;
+  --aa-editor-bg: #fcfcfd;
+  --aa-editor-text: #262631;
+  --aa-aa-muted: #696978;
+  --aa-accent: #4f46b8;
+  --aa-accent-hover: #403899;
+  --aa-accent-soft: rgba(79, 70, 184, 0.1);
+  --aa-selected: #514bb1;
+  --aa-selected-shadow: rgba(81, 75, 177, 0.22);
   --aa-warn: #a86612;
-  --aa-success: #157347;
+  --aa-success: #3c702c;
   --aa-danger: #b64040;
 }
 
@@ -63,6 +63,41 @@ body {
 .aa-header {
   background: color-mix(in srgb, var(--aa-surface) 94%, transparent);
   border-color: var(--aa-border);
+}
+
+.aa-nav,
+.aa-header-menu > :is(button, a) {
+  display: flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.5rem;
+  border-radius: 0.35rem;
+  color: var(--aa-text);
+}
+
+.aa-header-menu > :is(button, a) {
+  width: 100%;
+  gap: 0.625rem;
+  background: transparent;
+  border: none;
+}
+
+.aa-header-menu hr {
+  margin: 0.25rem;
+  border-color: var(--aa-border);
+}
+
+.aa-header-menu button:disabled {
+  opacity: 0.5;
+}
+
+.aa-nav:hover,
+.aa-header-menu > :is(button, a):hover {
+  background: var(--aa-surface-raised);
+}
+
+.aa-header-menu > button.aa-button-danger {
+  color: var(--aa-danger);
 }
 
 .aa-main {
@@ -195,10 +230,12 @@ body {
   color: var(--aa-success);
 }
 
-.aa-toolbar {
-  background: color-mix(in srgb, var(--aa-surface) 92%, transparent);
-  border: 1px solid var(--aa-border);
-  color: var(--aa-text);
+.aa-welcome {
+  background-image: radial-gradient(
+    color-mix(in srgb, var(--aa-border) 50%, transparent) 1px,
+    transparent 1px
+  );
+  background-size: 20px 20px;
 }
 
 .aa-toolbar-group {
@@ -231,6 +268,10 @@ body {
 
 .aa-linkish {
   color: var(--aa-accent);
+}
+
+:root:not([data-theme="bright"]) :is(.aa-linkish, .aa-button-active) {
+  color: #b4b5ff;
 }
 
 .aa-selection-box {

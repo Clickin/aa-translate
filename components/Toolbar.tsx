@@ -1,4 +1,4 @@
-import { Wand2, X, Loader2, RotateCcw, ScanSearch, Type, MousePointer2, Eye } from "@lucide/solid";
+import { Wand2, X, Loader2, RotateCcw, ScanSearch, Type, CheckSquare, Eye } from "@lucide/solid";
 import type { SelectionRange, ViewMode } from "../types";
 
 import { dragModes, type DragMode } from "../src/shared/manual-selection";
@@ -14,6 +14,7 @@ interface ToolbarProps {
   viewMode: ViewMode;
   onChangeViewMode: (mode: ViewMode) => void;
   smartSelectionCount: number;
+  onAutoSelect: () => void;
   onSmartTranslate: () => void;
 
   dragMode: DragMode | null;
@@ -22,9 +23,9 @@ interface ToolbarProps {
 
 export const Toolbar = (props: ToolbarProps) => {
   return (
-    <div class="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 flex flex-col items-center gap-3 w-full max-w-3xl px-3 pointer-events-none sm:bottom-8 sm:px-4">
-      <div class="aa-toolbar flex max-w-full flex-wrap items-center justify-center gap-2 rounded-lg p-2 shadow-2xl backdrop-blur-md pointer-events-auto animate-in slide-in-from-bottom-5 duration-300">
-        <div class="aa-toolbar-group flex rounded-md p-1 sm:mr-2">
+    <div class="aa-header flex shrink-0 flex-wrap items-center gap-1 border-b px-2 py-1 text-sm sm:px-4">
+      <div class="flex flex-1 flex-wrap items-center gap-1">
+        <div class="aa-toolbar-group flex rounded-md p-1 sm:mr-2 max-sm:[&>button]:px-2">
           <button
             onClick={() => props.onChangeViewMode("raw")}
             class={`flex items-center gap-2 px-3 py-2 rounded text-sm font-medium transition-all ${
@@ -85,7 +86,11 @@ export const Toolbar = (props: ToolbarProps) => {
                 )}
                 번역
               </button>
-              <button onClick={() => props.onClearSelection()} class="aa-button rounded p-2">
+              <button
+                aria-label="선택 취소"
+                onClick={() => props.onClearSelection()}
+                class="aa-button rounded p-2"
+              >
                 <X class="w-4 h-4" />
               </button>
             </>
@@ -94,11 +99,20 @@ export const Toolbar = (props: ToolbarProps) => {
           )
         ) : (
           <>
+            <button
+              disabled={props.isTranslating}
+              onClick={props.onAutoSelect}
+              class="aa-button flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-medium transition-colors sm:px-3"
+              title="모든 일본어 텍스트 선택"
+            >
+              <CheckSquare class="w-3.5 h-3.5" />
+              <span class="inline">자동 선택</span>
+            </button>
             {dragModes.map((mode, index) => (
               <button
                 onClick={() => props.onToggleDragMode(mode)}
                 class={[
-                  "flex items-center gap-2 px-3 py-2 rounded text-sm transition-colors",
+                  "flex items-center gap-2 px-1.5 sm:px-3 py-2 rounded text-xs sm:text-sm transition-colors",
                   props.dragMode === mode
                     ? "aa-button-active"
                     : "aa-muted hover:bg-[var(--aa-surface)] hover:text-[var(--aa-text)]",
@@ -113,7 +127,6 @@ export const Toolbar = (props: ToolbarProps) => {
                       : "세로 한 열을 위에서 아래로 묶기"
                 }
               >
-                <MousePointer2 class="w-4 h-4" />
                 {mode === "remove" ? "해제" : mode === "horizontal" ? "가로" : "세로"}
                 <kbd
                   aria-hidden="true"
@@ -127,7 +140,7 @@ export const Toolbar = (props: ToolbarProps) => {
             {props.smartSelectionCount > 0 && (
               <>
                 <div class="aa-rule mx-1 hidden h-8 w-px sm:block"></div>
-                <span class="aa-linkish text-sm font-bold ml-1 whitespace-nowrap">
+                <span class="aa-linkish text-xs font-bold ml-auto whitespace-nowrap">
                   {props.smartSelectionCount}개 선택됨
                 </span>
                 <button
@@ -160,8 +173,7 @@ export const Toolbar = (props: ToolbarProps) => {
       </div>
 
       {props.lastTranslation && (
-        <div class="aa-panel flex items-center gap-3 rounded-full px-4 py-2 shadow-xl backdrop-blur pointer-events-auto animate-in fade-in zoom-in duration-300">
-          <span class="text-xs">작업 완료</span>
+        <div class="flex items-center">
           <button
             onClick={() => props.onUndo()}
             class="aa-button flex items-center gap-1 rounded-full px-3 py-1 text-xs transition-colors"
