@@ -2,12 +2,15 @@ import { createSignal, For, Show } from "solid-js";
 import { X, Book, Plus, Trash2, Save, Upload, Download } from "@lucide/solid";
 import type { JSX } from "@solidjs/web";
 import type { DictionaryEntry } from "../types";
+import { readLocalDictionary, type LocalDictionary } from "../services/hdtransDictionary";
 import { DEFAULT_DICTIONARY } from "../services/translationService";
 
 interface DictionaryModalProps {
   isOpen: boolean;
   onClose: () => void;
   customDictionary: DictionaryEntry[];
+  localDictionaries: LocalDictionary[];
+  setLocalDictionaries: (dictionaries: LocalDictionary[]) => void;
   setCustomDictionary: (dict: DictionaryEntry[]) => void;
   useDefaultDictionary: boolean;
   setUseDefaultDictionary: (use: boolean) => void;
@@ -52,6 +55,20 @@ export const DictionaryModal = (props: DictionaryModalProps) => {
     link.click();
     document.body.removeChild(link);
     URL.revokeObjectURL(url);
+  };
+
+  const importLocal: JSX.ChangeEventHandler<HTMLInputElement, Event> = async (event) => {
+    const input = event.currentTarget;
+    const files = Array.from(input.files ?? []);
+    input.value = "";
+    try {
+      const loaded = await Promise.all(files.map(readLocalDictionary));
+      const byName = new Map(props.localDictionaries.map((dict) => [dict.name, dict]));
+      for (const dict of loaded) byName.set(dict.name, dict);
+      props.setLocalDictionaries([...byName.values()]);
+    } catch (error) {
+      alert(error instanceof Error ? error.message : "사전을 읽지 못했습니다.");
+    }
   };
 
   const handleImportClick = () => {
@@ -108,11 +125,47 @@ export const DictionaryModal = (props: DictionaryModalProps) => {
           </div>
 
           <div class="p-6 overflow-y-auto flex-1 space-y-8 custom-scrollbar">
+            <section class="space-y-2">
+              <h3 class="aa-title text-sm font-bold">hdTrans 전용 사전</h3>
+              <p class="aa-muted text-xs">
+                일본어와 한국어를 탭으로 구분한 TXT·TSV 또는 Ehnd UserDict*.txt를 여러 개
+                선택하세요. 같은 이름은 교체됩니다. 이 탭에서만 쓰고 새로고침하면 해제됩니다. AI에는
+                전송하지 않습니다.
+              </p>
+              <input
+                type="file"
+                multiple
+                accept=".txt,.tsv"
+                aria-label="hdTrans 사전 추가"
+                class="aa-input w-full rounded p-2 text-xs"
+                onChange={importLocal}
+              />
+              <For each={props.localDictionaries}>
+                {(dict) => (
+                  <div class="flex gap-2 items-center text-xs">
+                    <span class="flex-1 truncate">
+                      {dict.name} · {dict.format}
+                    </span>
+                    <button
+                      class="aa-button rounded p-1"
+                      aria-label={`${dict.name} 제거`}
+                      onClick={() =>
+                        props.setLocalDictionaries(
+                          props.localDictionaries.filter((item) => item !== dict),
+                        )
+                      }
+                    >
+                      <Trash2 class="size-4" />
+                    </button>
+                  </div>
+                )}
+              </For>
+            </section>
             {/* Custom Dictionary Section */}
             <section>
               <div class="flex items-center justify-between mb-4">
                 <h3 class="aa-muted text-sm font-bold uppercase tracking-wider flex items-center gap-2">
-                  사용자 정의 사전
+                  공용 사용자 사전 (AI에도 전송)
                 </h3>
                 <div class="flex gap-2">
                   <input

@@ -1,0 +1,112 @@
+import assert from "node:assert/strict";
+import { chromium } from "playwright-core";
+import { preview } from "vite";
+
+// Serve the compiled files at a repository subpath, not the origin root.
+const server = await preview({
+  configFile: false,
+  base: "/aa-translate/",
+  build: { outDir: "dist/client" },
+  preview: { host: "127.0.0.1", port: 0 },
+});
+const url = server.resolvedUrls!.local[0];
+const browser = await chromium.launch({ channel: "chrome" });
+try {
+  const page = await browser.newPage();
+  const requests: string[] = [];
+  const errors: string[] = [];
+  page.on("pageerror", (error) => errors.push(error.message));
+  page.on("dialog", async (dialog) => {
+    if (dialog.type() === "confirm" && dialog.message().startsWith("문서를 닫고")) {
+      await dialog.accept();
+      return;
+    }
+    errors.push(dialog.message());
+    console.error(dialog.message());
+    await dialog.dismiss();
+  });
+  await page.context().route("**/*", (route) => {
+    const request = route.request();
+    if (
+      request.resourceType() === "stylesheet" &&
+      request.url().startsWith("https://fonts.googleapis.com/")
+    )
+      return route.fulfill({ body: "" });
+    requests.push(request.url());
+    if (!request.url().startsWith(url) || /\/api\//.test(request.url())) return route.abort();
+    return route.continue();
+  });
+  await page.goto(url);
+  const engine = page.getByLabel("번역 엔진", { exact: true });
+  await engine.selectOption("hdtrans");
+  await page.getByTitle("번역 사전 설정").click();
+  await page.getByLabel("hdTrans 사전 추가").setInputFiles([
+    {
+      name: "words.tsv",
+      mimeType: "text/plain",
+      buffer: Buffer.from("学生\t학우\tn\tprio=2 force\n"),
+    },
+    {
+      name: "UserDict_example.txt",
+      mimeType: "text/plain",
+      buffer: Buffer.from("\uFEFF先生\t스승님\t1\tVHn\r\n", "utf16le"),
+    },
+  ]);
+  await page.getByText("UserDict_example.txt · Ehnd").waitFor();
+  await page.getByRole("button", { name: "설정 저장 및 닫기" }).click();
+  assert.ok(!requests.some((path) => path.includes("/hdtrans/")));
+  await page.locator("#file-upload").setInputFiles({
+    name: "aa.txt",
+    mimeType: "text/plain",
+    buffer: Buffer.from("今日は本を読みます。\nやる夫は本を読みます。\n学生です。\n先生です。"),
+  });
+  await page.getByText("今日は本を読みます。", { exact: true }).first().waitFor();
+  await page.getByTitle("모든 일본어 텍스트 선택").click();
+  await page.getByRole("button", { name: "일괄 번역", exact: true }).click();
+  await page.getByText("오늘은 책을 읽습니다.", { exact: true }).first().waitFor();
+  await page.getByText("야루오는 책을 읽습니다.", { exact: true }).first().waitFor();
+  await page.getByText("학우입니다.", { exact: true }).first().waitFor();
+  await page.getByText("스승님입니다.", { exact: true }).first().waitFor();
+  await page.getByTitle("텍스트 편집 모드").click();
+  const editor = page.locator("textarea:visible");
+  await editor.fill("今日は本を読みます。");
+  await editor.selectText();
+  await page.getByRole("button", { name: "번역", exact: true }).click();
+  await page.waitForFunction(
+    () => document.querySelector("textarea")?.value === "오늘은 책을 읽습니다.",
+  );
+  assert.equal(requests.filter((path) => path.endsWith("/dicts.bin")).length, 1);
+  assert.ok(
+    requests.every((path) => path.startsWith(url) && !path.includes("/api/")),
+    requests.join("\n"),
+  );
+  const status = page.getByRole("status");
+  await editor.fill("첫 번째 편집");
+  await editor.fill("마지막 편집");
+  await status.getByText("임시 저장 대기 중").waitFor();
+  await status.getByText("임시 저장됨").waitFor();
+  await page.reload();
+  await editor.waitFor();
+  assert.equal(await editor.inputValue(), "마지막 편집");
+  assert.equal(await engine.inputValue(), "hdtrans");
+  await editor.fill("今日は本を読みます。");
+  await page.getByTitle("자동 감지 번역 모드").click();
+  await page.getByText("今日は本を読みます。", { exact: true }).first().waitFor();
+  await page.getByTitle("모든 일본어 텍스트 선택").click();
+  await page.locator(".aa-aa-selected").waitFor();
+  // Reload before the debounce expires: pagehide must flush the pending selection.
+  await page.reload();
+  await page.locator(".aa-aa-selected").waitFor();
+  assert.equal(await page.locator(".aa-aa-selected").innerText(), "今日は本を読みます。");
+  await page.getByRole("button", { name: "닫기", exact: true }).click();
+  await page.locator("#file-upload").waitFor({ state: "attached" });
+  await page.reload();
+  await page.locator("#file-upload").waitFor({ state: "attached" });
+  assert.deepEqual(errors, []);
+  console.log(
+    "Pages: hdTrans WASM, dictionaries, worker reuse, draft autosave, restore and discard passed",
+  );
+} finally {
+  await browser.close();
+  await server.close();
+}

@@ -36,6 +36,8 @@ jobs:
 
       - run: pnpm install --frozen-lockfile
       - run: pnpm run build:pages
+      - name: Verify local WASM translation on the Pages build
+        run: pnpm run test:pages
 
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3

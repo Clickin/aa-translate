@@ -32,10 +32,8 @@ jobs:
 
       - uses: actions/setup-node@v4
         with:
-          node-version: 24
+          node-version: 26
           cache: pnpm
-
-      - uses: oven-sh/setup-bun@v2
 
       - run: pnpm install --frozen-lockfile
       - run: pnpm run package:sfx

@@ -55,20 +55,67 @@ import {
   Moon,
   Sun,
 } from "@lucide/solid";
+import type { LocalDictionary } from "./services/hdtransDictionary";
+import { translateLocal } from "./services/hdtrans";
+import { clearDraft, loadDraft, saveDraft } from "./services/draft";
 import { translationNotifier } from "./services/notificationService";
 
 type ThemeMode = "dark" | "bright";
 
 function App() {
-  const [content, setContent] = createSignal<string>("");
-  const [fileName, setFileName] = createSignal<string>("");
-
-  const [viewMode, setViewMode] = createSignal<ViewMode>("smart");
+  const restored = loadDraft();
+  const [content, setContent] = createSignal(restored?.content ?? "");
+  const [fileName, setFileName] = createSignal(restored?.fileName ?? "");
+  const [viewMode, setViewMode] = createSignal<ViewMode>(restored?.viewMode ?? "smart");
   const [dragMode, setDragMode] = createSignal<DragMode | null>(null);
   const [selection, setSelection] = createSignal<SelectionRange | null>(null);
-  const [segments, setSegments] = createSignal<TextSegment[]>([]);
+  const [segments, setSegments] = createSignal<TextSegment[]>(restored?.segments ?? []);
+  const [draftStatus, setDraftStatus] = createSignal(restored ? "임시 저장본 복원됨" : "");
+  let saveTimer: number | undefined;
+
+  const flushDraft = () => {
+    if (saveTimer === undefined) return;
+    window.clearTimeout(saveTimer);
+    saveTimer = undefined;
+    if (fileName()) {
+      setDraftStatus(
+        saveDraft({
+          fileName: fileName(),
+          content: content(),
+          viewMode: viewMode(),
+          segments: segments(),
+        }),
+      );
+    }
+  };
+
+  createEffect(
+    () => [fileName(), content(), viewMode(), segments()] as const,
+    ([name], previous) => {
+      if (!name || !previous) return;
+      window.clearTimeout(saveTimer);
+      setDraftStatus("임시 저장 대기 중");
+      saveTimer = window.setTimeout(flushDraft, 1000);
+    },
+  );
+
+  onSettled(() => {
+    const onVisibilityChange = () => {
+      if (document.hidden) flushDraft();
+    };
+    window.addEventListener("pagehide", flushDraft);
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => {
+      window.removeEventListener("pagehide", flushDraft);
+      document.removeEventListener("visibilitychange", onVisibilityChange);
+      flushDraft();
+    };
+  });
 
   const [isTranslating, setIsTranslating] = createSignal(false);
+  const [useHdTrans, setUseHdTrans] = createSignal(
+    localStorage.getItem("aat_engine") === "hdtrans",
+  );
   const [isReportOpen, setIsReportOpen] = createSignal(false);
   const [isStatsOpen, setIsStatsOpen] = createSignal(false);
   const [isChangelogOpen, setIsChangelogOpen] = createSignal(false);
@@ -127,6 +174,7 @@ function App() {
     savedDictionary ? JSON.parse(savedDictionary) : [],
   );
 
+  const [localDictionaries, setLocalDictionaries] = createSignal<LocalDictionary[]>([]);
   const [useDefaultDictionary, setUseDefaultDictionary] = createSignal(true);
 
   // Persist Dictionary
@@ -201,7 +249,7 @@ function App() {
 
   const handleRawTranslate = async () => {
     const range = selection();
-    if (!range) return;
+    if (!range || isTranslating()) return;
 
     const originalContent = content();
     const notify = isNotificationEnabled();
@@ -211,15 +259,27 @@ function App() {
     void translationNotifier.requestPermission(notify);
 
     try {
-      const { text: translatedText, usage } = await translateSelection(
-        range.text,
-        customDictionary(),
-        useDefaultDictionary(),
-        systemPrompt(),
-        activeProfileId(),
-      );
+      const { text: translatedText, usage } = useHdTrans()
+        ? {
+            text: (
+              await translateLocal(
+                [range.text],
+                customDictionary(),
+                useDefaultDictionary(),
+                localDictionaries(),
+              )
+            )[0],
+            usage: null,
+          }
+        : await translateSelection(
+            range.text,
+            customDictionary(),
+            useDefaultDictionary(),
+            systemPrompt(),
+            activeProfileId(),
+          );
 
-      updateStats(usage);
+      if (usage) updateStats(usage);
       if (content() !== originalContent || segments() !== originalSegments) return;
       historyStack.push({ prevContent: originalContent, prevSegments: originalSegments });
       const isUnchanged = translatedText.trim() === range.text.trim();
@@ -288,15 +348,25 @@ function App() {
 
     try {
       const textsToTranslate = groups.map((group) => group.text);
-      const { translations: translatedTexts, usage } = await translateBatch(
-        textsToTranslate,
-        customDictionary(),
-        useDefaultDictionary(),
-        systemPrompt(),
-        activeProfileId(),
-      );
+      const { translations: translatedTexts, usage } = useHdTrans()
+        ? {
+            translations: await translateLocal(
+              textsToTranslate,
+              customDictionary(),
+              useDefaultDictionary(),
+              localDictionaries(),
+            ),
+            usage: null,
+          }
+        : await translateBatch(
+            textsToTranslate,
+            customDictionary(),
+            useDefaultDictionary(),
+            systemPrompt(),
+            activeProfileId(),
+          );
 
-      updateStats(usage);
+      if (usage) updateStats(usage);
       if (originalSegments !== segments()) {
         alert("번역 중 원문 또는 선택이 바뀌어 결과를 적용하지 않았습니다.");
         return;
@@ -305,7 +375,7 @@ function App() {
       translationNotifier.notify(
         {
           title: completed === groups.length ? "번역 완료" : "미번역 대사 확인",
-          body: `${completed}/${groups.length}개 번역, API 요청 ${usage.requestCount}회`,
+          body: `${completed}/${groups.length}개 번역, ${usage ? `API 요청 ${usage.requestCount}회` : "hdTrans 로컬"}`,
         },
         notify,
       );
@@ -357,6 +427,21 @@ function App() {
   };
 
   const handleClear = () => {
+    if (
+      !window.confirm(
+        "문서를 닫고 이 브라우저의 임시 저장본도 삭제할까요? 필요한 파일은 먼저 다운로드하세요.",
+      )
+    )
+      return;
+    try {
+      clearDraft();
+    } catch {
+      alert("임시 저장본을 삭제할 수 없어 문서를 닫지 않았습니다.");
+      return;
+    }
+    window.clearTimeout(saveTimer);
+    saveTimer = undefined;
+    setDraftStatus("");
     setContent("");
     setFileName("");
     setSelection(null);
@@ -377,12 +462,26 @@ function App() {
             <FileText class="w-5 h-5" />
           </div>
           <div class="min-w-0">
-            <h1 class="aa-title font-bold leading-none">AA Translator</h1>
+            <div class="flex items-center gap-2">
+              <h1 class="aa-title font-bold leading-none">AA Translator</h1>
+              <a
+                class="aa-linkish text-xs"
+                href={`https://github.com/Clickin/aa-translate/tree/${import.meta.env.VITE_SOURCE_REVISION}`}
+                target="_blank"
+                rel="noopener noreferrer"
+              >
+                소스 · AGPL-3.0-only
+              </a>
+            </div>
             <div class="flex min-w-0 items-center gap-2 mt-0.5">
               <span class="aa-muted max-w-[150px] truncate font-mono text-[10px] sm:max-w-[260px]">
-                {activeProfile()
-                  ? `${activeProfile().provider} / ${activeProfile().model}`
-                  : "NO PROFILE"}
+                {useHdTrans()
+                  ? isTranslating()
+                    ? "hdTrans · 사전 로드 및 번역 중…"
+                    : "hdTrans · 로컬 WASM"
+                  : activeProfile()
+                    ? `${activeProfile().provider} / ${activeProfile().model}`
+                    : "NO PROFILE"}
               </span>
               <span class="aa-rule h-2.5 w-0.5"></span>
               <button
@@ -398,6 +497,31 @@ function App() {
 
         <div class="flex flex-wrap items-center justify-end gap-2 sm:gap-4">
           <div class="flex flex-wrap items-center justify-end gap-2">
+            <select
+              aria-label="번역 엔진"
+              class="aa-input rounded px-2 py-1.5 text-xs"
+              disabled={isTranslating()}
+              value={useHdTrans() ? "hdtrans" : "api"}
+              onChange={(event) => {
+                const engine = event.currentTarget.value;
+                setUseHdTrans(engine === "hdtrans");
+                localStorage.setItem("aat_engine", engine);
+              }}
+            >
+              <option value="api">AI · API 프로필</option>
+              <option value="hdtrans">hdTrans · 기계번역</option>
+            </select>
+            <Show when={useHdTrans()}>
+              <a
+                class="aa-linkish text-xs"
+                href="./hdtrans/about.html"
+                target="_blank"
+                rel="noopener noreferrer"
+                title="최초 번역 시 약 26 MB 다운로드 · 소스 및 라이선스"
+              >
+                hdTrans 안내
+              </a>
+            </Show>
             <button
               onClick={() => {
                 const next = setIsNotificationEnabled((enabled) => !enabled);
@@ -509,6 +633,15 @@ function App() {
             </span>
           )}
           {fileName() && (
+            <span
+              class="aa-muted text-xs"
+              role="status"
+              title="이 브라우저에 최근 문서 한 개를 저장합니다."
+            >
+              {draftStatus()}
+            </span>
+          )}
+          {fileName() && (
             <button
               onClick={handleClear}
               class="aa-button-danger rounded px-2 py-1 text-xs transition-colors"
@@ -561,6 +694,8 @@ function App() {
         onClose={() => setIsDictOpen(false)}
         customDictionary={customDictionary()}
         setCustomDictionary={setCustomDictionary}
+        localDictionaries={localDictionaries()}
+        setLocalDictionaries={setLocalDictionaries}
         useDefaultDictionary={useDefaultDictionary()}
         setUseDefaultDictionary={setUseDefaultDictionary}
       />
@@ -616,7 +751,10 @@ function App() {
                 <span class="font-semibold" style={{ color: "var(--aa-warn)" }}>
                   Profile
                 </span>
-                <p>상단 [Profile] 메뉴에서 Gemini 또는 OpenAI-compatible provider를 설정하세요.</p>
+                <p>
+                  API 번역은 [Profile]에서 설정합니다. hdTrans는 키 없이 브라우저에서 실행하며 첫
+                  번역 시 엔진과 사전(약 26 MB)을 받습니다. AI 프롬프트는 적용되지 않습니다.
+                </p>
               </div>
             </div>
           </div>

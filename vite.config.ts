@@ -3,9 +3,13 @@ import solid from "@solidjs/vite-plugin";
 import { existsSync } from "node:fs";
 import path from "node:path";
 import { defineConfig } from "vite-plus";
+import { hdtransAssets } from "./tools/hdtrans-assets";
 
 export default defineConfig(({ mode }) => {
   return {
+    define: {
+      "import.meta.env.VITE_SOURCE_REVISION": JSON.stringify(process.env.GITHUB_SHA || "master"),
+    },
     lint: {
       ignorePatterns: [".vite/**", "dist/**", "node_modules/**", "tests/legacy/**"],
       rules: { "no-useless-escape": "off" },
@@ -30,6 +34,7 @@ export default defineConfig(({ mode }) => {
           });
         },
       },
+      hdtransAssets(),
       solid(),
       tailwindcss(),
     ],

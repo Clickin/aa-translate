@@ -10,6 +10,5 @@ coverage
 .env
 .env.*
 !/.env.example
-bun.lock
-bun.lockb
+aa-translator-*.json
 package-lock.json

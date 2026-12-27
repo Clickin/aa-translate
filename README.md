@@ -2,11 +2,34 @@
 
 AA(ASCII Art / Shift-JIS Art) 안의 일본어 대사를 한국어로 번역하는 로컬 우선 번역기입니다.
 
+## 라이선스
+
+AA Translator는 [GNU Affero General Public License v3.0 only](LICENSE) (`AGPL-3.0-only`)로 제공합니다.
+이 라이선스는 프로젝트 작성자가 권리를 보유하거나 해당 조건으로 배포할 권한이 있는 코드에 적용됩니다.
+기존 제3자 코드와 자료에는 각 권리자의 조건이 유지되며, 이 선언으로 별도 이용 허락이 부여되지는 않습니다.
+
+[소스 코드](https://github.com/Clickin/aa-translate)와 아래 빌드 방법을 참고하세요.
+GitHub Pages 배포본은 화면 상단의 **소스** 링크에서 해당 빌드의 커밋을 확인할 수 있습니다.
+
 ## Source Lineage
 
 이 프로젝트의 근간이 되는 원본은 Google AI Studio applet
 `https://aistudio.google.com/apps/640cb8e4-43ab-4833-839a-2204c25d265f?fullscreenApplet=true&showPreview=true&showAssistant=true`
 에서 발췌한 AA translator입니다. 현재 저장소는 해당 원형을 pnpm/TypeScript/Hono 기반으로 정리하고, SFX/server/static pages 배포와 provider profile을 추가한 후속 구현입니다.
+
+## hdTrans 로컬 기계번역
+
+상단 **번역 엔진 → hdTrans · 기계번역**을 선택합니다. 스마트 모드의 일괄 번역과 편집 모드의 선택 번역 모두 지원합니다. 첫 요청에서만 같은 사이트에서 WASM 엔진과 압축 사전(합계 약 26 MiB)을 불러와 Web Worker에서 처리합니다. 기본 사전과 사용자 사전을 적용하며 동일한 원문에는 사용자 사전이 우선합니다. AI 프롬프트와 API 키는 사용하지 않고, 실패해도 원문을 외부 API로 재전송하지 않습니다.
+
+**사전 → hdTrans 전용 사전**에서는 탭으로 구분된 TXT·TSV 및 Ehnd `UserDict*.txt`를 여러 개 선택할 수 있습니다. UTF-8 또는 BOM이 있는 UTF-16 파일을 사용하세요. 예: `学生<탭>학우<탭>n` (실제 탭 문자). 품사와 옵션을 포함한 원본 행을 엔진에 전달합니다. 파일은 현재 탭 메모리에만 두며 새로고침하면 해제됩니다. AI 프롬프트와 외부 번역 작업 파일에는 포함하지 않습니다. 기존 공용 JSON 사전은 AI 번역에도 사용됩니다.
+
+빌드가 [hdTrans 0.9.10](https://github.com/sokcuri/hdtrans/tree/v0.9.10)의 엔진·사전과 저작권 및 라이선스 고지를 `dist/client/hdtrans/`에 포함합니다. hdTrans는 **AGPL-3.0-only**입니다. 배포 전에 [상위 프로젝트 라이선스 안내](https://github.com/sokcuri/hdtrans/tree/v0.9.10#라이선스)를 확인하고, 결합 프로그램의 라이선스 호환성과 해당 배포본의 전체 대응 소스 제공을 확인하세요.
+
+## 작업 임시 저장
+
+문서 편집, 번역, 스마트 선택 또는 보기 모드 변경 후 1초 동안 추가 변경이 없으면 현재 문서 한 개를 브라우저의 `localStorage`에 저장합니다. 탭을 숨기거나 떠날 때도 대기 중인 변경을 저장합니다. 같은 브라우저·사이트로 돌아오면 자동 복원되며, 앱의 **닫기**를 확인하면 저장본도 삭제됩니다.
+
+여러 탭은 한 저장 공간을 공유하므로 한 번에 한 문서만 작업하세요. 저장 공간이 부족하면 본문만 저장하거나 실패를 표시합니다. 임시 저장은 파일 백업을 대신하지 않습니다. 공용 기기에서는 작업 후 다운로드하고 문서를 닫으세요. 실행 취소 내역, 진행 중인 요청, hdTrans 전용 사전 파일은 복원하지 않습니다.
 
 ## 스마트 번역
 
@@ -20,7 +43,7 @@ AA(ASCII Art / Shift-JIS Art) 안의 일본어 대사를 한국어로 번역하�
 
 공식 지원 모드는 세 가지입니다.
 
-- **SFX mode**: Bun `build --compile`로 만든 단일 실행 파일입니다. 실행 파일 안에 backend와 client assets가 함께 포함됩니다.
+- **SFX mode**: Node.js 26의 `--build-sea`로 만든 단일 실행 파일입니다. 실행 파일 안에 backend와 client assets가 함께 포함됩니다.
 - **Server mode**: Node.js에서 Hono backend를 실행합니다. homelab, 자체 VPC, reverse proxy 환경을 위한 모드입니다.
 - **Browser BYOK mode**: GitHub Pages 같은 정적 호스팅에 올리는 SPA입니다. backend 없이 브라우저가 provider를 직접 호출하고, API key는 해당 브라우저의 localStorage에만 저장됩니다.
 
@@ -65,7 +88,7 @@ Server mode에는 app-layer auth가 없습니다. 네트워크 경계, VPN, reve
 pnpm package:sfx
 ```
 
-Windows에서는 `dist/aa-translator.exe`가 생성됩니다. Bun은 dependency 설치에 사용하지 않고 SFX compile에만 사용합니다.
+단일 실행 파일 빌드에는 Node.js 26을 사용합니다. Windows는 `dist/aa-translator.exe`, Linux는 `dist/aa-translator`가 생성됩니다.
 
 기본값:
 
@@ -119,7 +142,11 @@ Git 저장소를 연결한 뒤 다음과 같이 설정합니다. Workers, Pages 
 
 ### GitHub Pages
 
-`master` branch에 push하면 GitHub Actions가 `pnpm run build:pages` 결과를 GitHub Pages에 배포합니다. 정적 Pages 빌드는 Browser BYOK mode이므로 local LLM은 CORS/mixed-content 제약을 받을 수 있고, local LLM 사용자는 SFX 또는 Docker/server mode를 권장합니다.
+현재 공개 주소: https://clickin.github.io/aa-translate/
+
+`pnpm run build:pages` 이후 `pnpm run test:pages`로 Chrome에서 실제 WASM 번역을 확인합니다. 로컬에는 Google Chrome이 필요합니다. Pages 워크플로는 저장소 하위 경로에서 이 검사를 통과한 산출물만 배포합니다.
+
+`master` branch에 push하면 GitHub Actions가 `pnpm run build:pages` 결과를 GitHub Pages에 배포합니다. hdTrans 외에 API를 사용하는 경우 정적 Pages 빌드는 Browser BYOK mode이므로 local LLM은 CORS/mixed-content 제약을 받을 수 있고, local LLM 사용자는 SFX 또는 Docker/server mode를 권장합니다.
 
 ## Release Artifacts
 
