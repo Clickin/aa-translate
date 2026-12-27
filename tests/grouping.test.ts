@@ -1,7 +1,9 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { TextSegment } from "../types";
+import { selectBox } from "../src/shared/manual-selection";
 import {
+  applyTranslations,
   groupSelectedJapaneseSentences,
   isMeaningfulJapaneseSentence,
 } from "../src/shared/grouping";
@@ -42,4 +44,74 @@ test("skips already translated selected segments when building translation group
   ]);
 
   assert.deepEqual(groups, [{ ids: ["c"], text: "未翻訳です。" }]);
+});
+
+test("failed and blank groups keep every original segment and selection", () => {
+  const segments = [segment("a", "今日は"), segment("b", "いい天気ですね。"), segment("c", "陛下")];
+  const groups = groupSelectedJapaneseSentences(segments);
+  const { result, completed } = applyTranslations(segments, groups, [groups[0].text, ""]);
+  assert.deepEqual(result, segments);
+  assert.equal(completed, 0);
+  assert.throws(() => applyTranslations(segments, groups, ["누락"]));
+  const partial = applyTranslations(segments, groups, ["", "폐하"]);
+  assert.equal(partial.completed, 1);
+  assert.deepEqual(partial.result.slice(0, 2), segments.slice(0, 2));
+  assert.equal(partial.result[2].isSelected, false);
+});
+
+test("subtracting a box keeps the rest of the sentence selected without changing source text", () => {
+  const source = [segment("s", "カナ絵です"), segment("other", "そのまま", false)];
+  const result = selectBox(
+    source,
+    new Map([
+      ["s", [2, 3]],
+      ["other", [0, 2]],
+    ]),
+    "remove",
+  );
+  assert.deepEqual(
+    result.map((s) => [s.text, s.isSelected]),
+    [
+      ["カナ", true],
+      ["絵", false],
+      ["です", true],
+      ["そのまま", false],
+    ],
+  );
+  assert.deepEqual(
+    groupSelectedJapaneseSentences(result).map((g) => g.text),
+    ["カナ", "です"],
+  );
+});
+
+test("vertical box selection preserves borders and maps one translation across rows", () => {
+  const source = ["│あ│", "\n", "│り│", "\n", "│が│"].map((text, index) => ({
+    ...segment(String(index), text, false),
+    isJapanese: false,
+  }));
+  const selected = selectBox(
+    source,
+    new Map([
+      ["0", [1, 2]],
+      ["2", [1, 2]],
+      ["4", [1, 2]],
+    ]),
+    "vertical",
+  );
+  const groups = groupSelectedJapaneseSentences(selected);
+  assert.deepEqual(
+    groups.map((group) => group.text),
+    ["ありが"],
+  );
+  const { result } = applyTranslations(selected, groups, ["감사"]);
+  assert.equal(result.map((s) => s.text).join(""), "│감│\n│사│\n│　│");
+  const horizontal = selectBox(
+    selected,
+    new Map(groups[0].ids.map((id) => [id, [0, 1] as [number, number]])),
+    "horizontal",
+  );
+  assert.deepEqual(
+    groupSelectedJapaneseSentences(horizontal).map((group) => group.text),
+    ["あ", "り", "が"],
+  );
 });

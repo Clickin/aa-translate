@@ -1,17 +1,22 @@
-import { GoogleGenAI } from '@google/genai';
-import type { DictionaryEntry, ProviderModelInfo, TranslationProvider, TranslationUsage } from '../types';
-import { generateDictionaryPrompt } from '../src/shared/prompts';
+import { GoogleGenAI, ThinkingLevel, type ThinkingConfig } from "@google/genai";
+import { isPermanentProviderError, recoverBatch } from "./batchRecovery";
+import type {
+  DictionaryEntry,
+  ProviderModelInfo,
+  TranslationProvider,
+  TranslationUsage,
+} from "../types";
+import { generateDictionaryPrompt } from "../src/shared/prompts";
 import {
   baseV1Url,
   buildIndexedBatchContent,
   chatEndpointFor,
   DEFAULT_OPENAI_COMPATIBLE_CONTEXT_TOKENS,
   estimatePromptTokens,
-  parseIndexedBatchTranslations,
   RESPONSE_TOKEN_RESERVE,
   splitBatchForGemini,
   splitBatchByOpenAICompatibleContext,
-} from '../src/shared/provider-utils';
+} from "../src/shared/provider-utils";
 
 export interface BrowserStoredProfile {
   id: string;
@@ -32,7 +37,7 @@ export interface BrowserTranslateOptions {
   systemInstruction: string;
 }
 
-export interface BrowserBatchTranslateOptions extends Omit<BrowserTranslateOptions, 'text'> {
+export interface BrowserBatchTranslateOptions extends Omit<BrowserTranslateOptions, "text"> {
   texts: string[];
 }
 
@@ -52,7 +57,10 @@ const COST_PER_1M_OUTPUT_TOKENS = 3.0;
 const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const calculateCost = (input: number, output: number): number => {
-  return (input / 1_000_000) * COST_PER_1M_INPUT_TOKENS + (output / 1_000_000) * COST_PER_1M_OUTPUT_TOKENS;
+  return (
+    (input / 1_000_000) * COST_PER_1M_INPUT_TOKENS +
+    (output / 1_000_000) * COST_PER_1M_OUTPUT_TOKENS
+  );
 };
 
 const requireApiKey = (profile: BrowserStoredProfile): string => {
@@ -68,7 +76,7 @@ const getGeminiClient = (profile: BrowserStoredProfile) => {
 };
 
 const openAIHeadersFor = (profile: BrowserStoredProfile): Record<string, string> => {
-  const headers: Record<string, string> = { 'content-type': 'application/json' };
+  const headers: Record<string, string> = { "content-type": "application/json" };
   const apiKey = profile.apiKey?.trim();
   if (apiKey) {
     headers.authorization = `Bearer ${apiKey}`;
@@ -87,10 +95,16 @@ const friendlyNetworkError = (profile: BrowserStoredProfile, error: unknown): Er
 
 const isGenerationModelId = (id: string): boolean => {
   const normalized = id.toLowerCase();
-  return !/(^|[-_/])(embed|embedding|rerank|re-rank|moderation|whisper|tts|stt)([-_/]|$)/.test(normalized);
+  return !/(^|[-_/])(embed|embedding|rerank|re-rank|moderation|whisper|tts|stt)([-_/]|$)/.test(
+    normalized,
+  );
 };
 
-const assertOpenAIPromptFitsContext = (profile: BrowserStoredProfile, systemInstruction: string, content: string) => {
+const assertOpenAIPromptFitsContext = (
+  profile: BrowserStoredProfile,
+  systemInstruction: string,
+  content: string,
+) => {
   const limit = profile.maxContextTokens ?? DEFAULT_OPENAI_COMPATIBLE_CONTEXT_TOKENS;
   const promptLimit = Math.max(256, limit - RESPONSE_TOKEN_RESERVE);
   const estimated = estimatePromptTokens(systemInstruction, content);
@@ -105,18 +119,18 @@ const assertOpenAIPromptFitsContext = (profile: BrowserStoredProfile, systemInst
 const postOpenAIChat = async (
   options: BrowserTranslateOptions | BrowserBatchTranslateOptions,
   content: string,
+  signal?: AbortSignal,
 ) => {
-  assertOpenAIPromptFitsContext(options.profile, options.systemInstruction, content);
-
   try {
     const response = await fetch(chatEndpointFor(options.profile.baseUrl), {
-      method: 'POST',
+      method: "POST",
+      signal,
       headers: openAIHeadersFor(options.profile),
       body: JSON.stringify({
         model: options.profile.model,
         messages: [
-          { role: 'system', content: options.systemInstruction },
-          { role: 'user', content },
+          { role: "system", content: options.systemInstruction },
+          { role: "user", content },
         ],
         temperature: 0.2,
       }),
@@ -124,12 +138,21 @@ const postOpenAIChat = async (
 
     if (!response.ok) {
       const payload = await response.json().catch(() => ({}));
-      const message = typeof payload.error?.message === 'string' ? payload.error.message : response.statusText;
-      throw new Error(`OpenAI-compatible provider failed: ${response.status} ${message}`);
+      const detail = payload?.error;
+      const message =
+        typeof detail === "string"
+          ? detail
+          : (detail?.message ?? detail?.code ?? response.statusText);
+      throw Object.assign(
+        new Error(`OpenAI-compatible provider failed: ${response.status} ${message}`),
+        { status: response.status },
+      );
     }
 
-    return await response.json() as {
-      choices?: Array<{ message?: { content?: string } }>;
+    return (await response.json()) as {
+      choices?: Array<{
+        message?: { content?: string; tool_calls?: unknown[]; function_call?: unknown };
+      }>;
       usage?: { prompt_tokens?: number; completion_tokens?: number };
     };
   } catch (error) {
@@ -137,15 +160,17 @@ const postOpenAIChat = async (
   }
 };
 
-export const listBrowserProfileModels = async (profile: BrowserStoredProfile): Promise<ProviderModelInfo[]> => {
-  if (profile.provider === 'gemini') {
+export const listBrowserProfileModels = async (
+  profile: BrowserStoredProfile,
+): Promise<ProviderModelInfo[]> => {
+  if (profile.provider === "gemini") {
     const ai = getGeminiClient(profile);
     const pager = await ai.models.list();
     const models: ProviderModelInfo[] = [];
 
     for await (const model of pager) {
-      const id = model.name?.replace(/^models\//, '');
-      if (!id || !model.supportedActions?.includes('generateContent')) {
+      const id = model.name?.replace(/^models\//, "");
+      if (!id || !model.supportedActions?.includes("generateContent")) {
         continue;
       }
       models.push({
@@ -164,10 +189,12 @@ export const listBrowserProfileModels = async (profile: BrowserStoredProfile): P
     });
 
     if (!response.ok) {
-      throw new Error(`OpenAI-compatible model discovery failed: ${response.status} ${response.statusText}`);
+      throw new Error(
+        `OpenAI-compatible model discovery failed: ${response.status} ${response.statusText}`,
+      );
     }
 
-    const payload = await response.json() as { data?: Array<{ id?: string }> };
+    const payload = (await response.json()) as { data?: Array<{ id?: string }> };
     return (payload.data ?? [])
       .map((model) => model.id)
       .filter((id): id is string => Boolean(id))
@@ -182,16 +209,19 @@ export const listBrowserProfileModels = async (profile: BrowserStoredProfile): P
 export const testBrowserProfile = async (profile: BrowserStoredProfile): Promise<void> => {
   const models = await listBrowserProfileModels(profile);
   if (models.length === 0) {
-    throw new Error('사용 가능한 생성 모델을 찾지 못했습니다.');
+    throw new Error("사용 가능한 생성 모델을 찾지 못했습니다.");
   }
 };
 
 export const translateWithBrowserProfile = async (
   options: BrowserTranslateOptions,
 ): Promise<{ text: string; usage: TranslationUsage }> => {
-  const dictPrompt = generateDictionaryPrompt(options.customDictionary, options.useDefaultDictionary);
+  const dictPrompt = generateDictionaryPrompt(
+    options.customDictionary,
+    options.useDefaultDictionary,
+  );
 
-  if (options.profile.provider === 'gemini') {
+  if (options.profile.provider === "gemini") {
     const response = await getGeminiClient(options.profile).models.generateContent({
       model: options.profile.model,
       contents: `${options.systemInstruction}
@@ -211,7 +241,9 @@ Text to translate: "${options.text}"`,
     };
   }
 
-  const response = await postOpenAIChat(options, `${dictPrompt}\nText to translate: "${options.text}"`);
+  const content = `${dictPrompt}\nText to translate: "${options.text}"`;
+  assertOpenAIPromptFitsContext(options.profile, options.systemInstruction, content);
+  const response = await postOpenAIChat(options, content);
   const inputTokens = response.usage?.prompt_tokens || 0;
   const outputTokens = response.usage?.completion_tokens || 0;
   return {
@@ -224,65 +256,91 @@ export const translateBatchWithBrowserProfile = async (
   options: BrowserBatchTranslateOptions,
 ): Promise<BrowserBatchTranslationResult> => {
   if (options.texts.length === 0) {
-    return { translations: [], usage: { inputTokens: 0, outputTokens: 0, requestCount: 0, cost: 0 } };
+    return {
+      translations: [],
+      usage: { inputTokens: 0, outputTokens: 0, requestCount: 0, cost: 0 },
+    };
   }
 
-  const dictPrompt = generateDictionaryPrompt(options.customDictionary, options.useDefaultDictionary);
-  const chunks = options.profile.provider === 'gemini'
-    ? splitBatchForGemini(options.texts)
-    : splitBatchByOpenAICompatibleContext(
-      options.texts,
-      dictPrompt,
-      options.systemInstruction,
-      options.profile.maxContextTokens ?? DEFAULT_OPENAI_COMPATIBLE_CONTEXT_TOKENS,
-    );
+  const dictPrompt = generateDictionaryPrompt(
+    options.customDictionary,
+    options.useDefaultDictionary,
+  );
+  const chunks =
+    options.profile.provider === "gemini"
+      ? splitBatchForGemini(options.texts)
+      : splitBatchByOpenAICompatibleContext(
+          options.texts,
+          dictPrompt,
+          options.systemInstruction,
+          options.profile.maxContextTokens ?? DEFAULT_OPENAI_COMPATIBLE_CONTEXT_TOKENS,
+        );
   const translations: string[] = [];
   let inputTokens = 0;
   let outputTokens = 0;
   let requestCount = 0;
 
-  for (let index = 0; index < chunks.length; index += 1) {
-    const chunk = chunks[index];
-    const content = buildIndexedBatchContent(chunk, dictPrompt);
+  const { profile, systemInstruction } = options;
+  const ai = profile.provider === "gemini" ? getGeminiClient(profile) : undefined;
+  let thinkingConfig: ThinkingConfig | undefined;
+  if (/^(?:models\/)?gemini-3(?:\.\d+)?-(?:flash|pro)/i.test(profile.model)) {
+    thinkingConfig = { thinkingLevel: ThinkingLevel.LOW };
+  } else if (/^(?:models\/)?gemini-2\.5-(?:flash|pro)/i.test(profile.model)) {
+    thinkingConfig = { thinkingBudget: 512 };
+  }
 
-    if (options.profile.provider === 'gemini') {
-      let chunkResult: string[] | null = null;
-
-      for (let attempts = 0; attempts < 3 && chunkResult === null; attempts += 1) {
-        if (attempts > 0) {
-          await delay(2000 * 2 ** attempts);
-        }
-
-        const response = await getGeminiClient(options.profile).models.generateContent({
-          model: options.profile.model,
-          contents: `${options.systemInstruction}
-${content}`,
-        });
+  const request = async (items: string[]) => {
+    const content = buildIndexedBatchContent(items, dictPrompt);
+    const timeoutMs = Math.min(180_000, 30_000 + items.length * 2_000 + content.length * 20);
+    if (ai) {
+      const generate = () => {
         requestCount += 1;
-        inputTokens += response.usageMetadata?.promptTokenCount || 0;
-        outputTokens += response.usageMetadata?.candidatesTokenCount || 0;
-
-        try {
-          const rawText = response.text?.trim();
-          chunkResult = parseIndexedBatchTranslations(rawText, chunk.length, 'Gemini');
-        } catch {
-          chunkResult = attempts === 2 ? chunk : null;
+        return ai.models.generateContent({
+          model: profile.model,
+          contents: `${systemInstruction}\n${content}`,
+          config: { abortSignal: AbortSignal.timeout(timeoutMs), thinkingConfig },
+        });
+      };
+      const response = await generate().catch((error) => {
+        if (
+          !thinkingConfig ||
+          isPermanentProviderError(error) ||
+          !/thinking/i.test(String(error))
+        ) {
+          throw error;
         }
+        thinkingConfig = undefined;
+        return generate();
+      });
+      inputTokens += response.usageMetadata?.promptTokenCount || 0;
+      outputTokens += response.usageMetadata?.candidatesTokenCount || 0;
+      if (
+        response.candidates?.[0]?.content?.parts?.some(
+          (part) =>
+            part.functionCall ||
+            part.functionResponse ||
+            part.codeExecutionResult ||
+            part.executableCode,
+        )
+      ) {
+        return;
       }
-
-      translations.push(...(chunkResult ?? chunk));
-      if (index < chunks.length - 1) {
-        await delay(1000);
-      }
-      continue;
+      return response.text;
     }
 
-    const response = await postOpenAIChat(options, content);
-    const rawText = response.choices?.[0]?.message?.content?.trim();
-    translations.push(...parseIndexedBatchTranslations(rawText, chunk.length, 'OpenAI-compatible'));
+    assertOpenAIPromptFitsContext(profile, systemInstruction, content);
+    requestCount += 1;
+    const response = await postOpenAIChat(options, content, AbortSignal.timeout(timeoutMs));
     inputTokens += response.usage?.prompt_tokens || 0;
     outputTokens += response.usage?.completion_tokens || 0;
-    requestCount += 1;
+    const message = response.choices?.[0]?.message;
+    if (message?.tool_calls?.length || message?.function_call) return;
+    return message?.content;
+  };
+
+  for (const [index, chunk] of chunks.entries()) {
+    if (ai && index > 0) await delay(1000);
+    translations.push(...(await recoverBatch(chunk, request)));
   }
 
   return {
@@ -291,7 +349,7 @@ ${content}`,
       inputTokens,
       outputTokens,
       requestCount,
-      cost: options.profile.provider === 'gemini' ? calculateCost(inputTokens, outputTokens) : 0,
+      cost: options.profile.provider === "gemini" ? calculateCost(inputTokens, outputTokens) : 0,
     },
   };
 };

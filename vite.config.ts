@@ -1,19 +1,25 @@
 import tailwindcss from "@tailwindcss/vite";
-import { getRequestListener } from "@hono/node-server";
-import react, { reactCompilerPreset } from "@vitejs/plugin-react";
-import babel from "@rolldown/plugin-babel";
-import path from "path";
-import { defineConfig } from "vite";
-import { createApp } from "./src/server/app";
+import solid from "@solidjs/vite-plugin";
+import { existsSync } from "node:fs";
+import path from "node:path";
+import { defineConfig } from "vite-plus";
 
-export default defineConfig(() => {
-  const apiListener = getRequestListener(createApp().fetch);
-
+export default defineConfig(({ mode }) => {
   return {
+    lint: {
+      ignorePatterns: [".vite/**", "dist/**", "node_modules/**", "tests/legacy/**"],
+      rules: { "no-useless-escape": "off" },
+    },
     plugins: [
       {
         name: "aa-translator-api",
-        configureServer(server) {
+        async configureServer(server) {
+          if (mode === "pages") return;
+
+          if (existsSync(".env")) process.loadEnvFile();
+          const { getRequestListener } = await import("@hono/node-server");
+          const { createApp } = await import("./src/server/app");
+          const apiListener = getRequestListener(createApp().fetch);
           server.middlewares.use((req, res, next) => {
             if (!req.url?.startsWith("/api")) {
               next();
@@ -24,10 +30,7 @@ export default defineConfig(() => {
           });
         },
       },
-      react(),
-      babel({
-        presets: [reactCompilerPreset()],
-      }),
+      solid(),
       tailwindcss(),
     ],
     build: {
