@@ -1,3 +1,5 @@
+import type { ChatGPTSettings, ReasoningEffort } from "./src/shared/chatgpt-settings.js";
+
 export interface SelectionRange {
   start: number;
   end: number;
@@ -32,6 +34,8 @@ export interface TextSegment {
   isIsolatedDialogue?: boolean;
   isSelected: boolean;
   isTranslated: boolean;
+  reviewGroup?: string;
+  pendingAnalysis?: boolean;
 }
 
 export type ViewMode = "raw" | "smart" | "viewer";
@@ -51,7 +55,7 @@ export interface DictionaryEntry {
 
 export type TranslationProvider = "gemini" | "openai-compatible" | "chatgpt";
 
-export interface TranslationProfile {
+export interface TranslationProfile extends ChatGPTSettings {
   id: string;
   name: string;
   provider: TranslationProvider;
@@ -62,7 +66,7 @@ export interface TranslationProfile {
   isDefault: boolean;
 }
 
-export interface TranslationProfileInput {
+export interface TranslationProfileInput extends ChatGPTSettings {
   name: string;
   provider: TranslationProvider;
   baseUrl: string;
@@ -73,6 +77,7 @@ export interface TranslationProfileInput {
 }
 
 export interface ProviderModelInfo {
+  reasoningEfforts?: ReasoningEffort[];
   id: string;
   name: string;
   description?: string;

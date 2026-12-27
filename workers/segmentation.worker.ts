@@ -6,7 +6,7 @@ const RE_JAPANESE_CHAR = /[\u3040-\u309f\u30a0-\u30ff\uff66-\uff9f\u4e00-\u9faf\
 const RE_JAPANESE_CHARS_G = /[\u3040-\u309f\u30a0-\u30ff\uff66-\uff9f\u4e00-\u9faf\u3400-\u4dbf\uff01-\uff5e]/g;
 const RE_STRICT_JAPANESE = /^(?![\s\S]*[|│┃｜\/／\\＼_＿￣─━\-−≦≧=＝<＜>＞:：;；´｀¨'"`+＋*＊\^{}\[\]｛｝［］丶ヽヾ〆丿乂爻巛川〒A-Za-zＡ-Ｚａ-ｚ!?∫∬~从亻Ⅰ-ⅿ()（）《》〈〉''""\u2500-\u257F\u2580-\u259F\u25A0-\u25FF\u2200-\u22FF\u2190-\u21FF\u2010-\u2015\u0370-\u03FF\u0400-\u04FF\.\,])(?![\s\S]*(?:[二三七彡ニメ八人入ヌノト一へヘ大イムくミシツテ了心ハフソィッェァォュョエ工乀乁口ロ日目回凵凹凸匚コ丁十小山マヒリルレワしー―つっぅ冖宀冂广廴廾彐彳忄扌氵犭纟艹辶阝丈乃亅卜匕个丫儿厂厶ヲ\uff66-\uff9f][\s\.\,・]*){5,})(?=(?:[\s\S]*[ぁ-ん]){3,}|(?:[\s\S]*[ァ-ン\uff66-\uff9f]){3,}|(?:[\s\S]*[一-龯]){3,}|(?=[\s\S]*[！？。「」『』【】…、，])(?:[\s\S]*[ぁ-んァ-ン一-龯]){2,}|(?=[\s\S]*ー)(?:[\s\S]*[ぁ-ん]){2,}|(?=[\s\S]*ー)(?:[\s\S]*[ァ-ン\uff66-\uff9f]){2,}|(?=[\s\S]*[ぁ-ん])(?=[\s\S]*[一-龯])(?:[\s\S]*[ぁ-ん一-龯]){3,}).+$/;
 // Preserve dotted pauses, Latin abbreviations and numeric fractions inside dialogue.
-const RE_GAP = /([\s\u3000\u00A0\u2000-\u200B]*(?:(?:[|│┃｜＞＜\u2500-\u257F＼\[\]｛｝［］★◆:]|(?<![0-9０-９])／|／(?![0-9０-９])|(?<![.A-Za-z])\.(?!\.))+|(?<=[∧∨乂ﾆミノ])　(?=[ぁ-んァ-ヶ一-龯])|[\s\u3000\u00A0\u2000-\u200B]{2,})[\s\u3000\u00A0\u2000-\u200B]*)/;
+const RE_GAP = /([\s\u3000\u00A0\u2000-\u200B]*(?:(?:[|│┃｜＞＜\u2500-\u257F＼\[\]｛｝［］★◆:]|(?<![0-9０-９])／|／(?![0-9０-９])|(?<![.A-Za-z])\.(?!\.))+|(?<=[∧∨乂ﾆミノ]|[ﾆミノ]{2}\/)　(?=[ぁ-んァ-ヶ一-龯])|[\s\u3000\u00A0\u2000-\u200B]{2,})[\s\u3000\u00A0\u2000-\u200B]*)/;
 const RE_SEPARATOR = /^[\s\u3000\u00A0\u2000-\u200B]*(?:[|│┃｜＞＜\u2500-\u257F／＼\[\]｛｝［］★◆:.]+|[\s\u3000\u00A0\u2000-\u200B]{2,})[\s\u3000\u00A0\u2000-\u200B]*$/;
 const RE_WHITESPACE_GAP = /^[\s\u3000\u00A0\u2000-\u200B]{2,}$/;
 const RE_BAR_END = /[|│┃｜＞＜／＼\[\]｛｝［］\u2500-\u257F★◆■□●○◎◇△▽▲▼＋＊*#+\-_=f,x':.]$/;
@@ -103,6 +103,17 @@ const substringByDisplayCols = (line: string, dispStart: number, dispEnd: number
   if (startIdx === -1) return '';
   return line.substring(startIdx, endIdx);
 };
+
+// Short ranks are ambiguous in loose pipes. Require matching caps on both adjacent rows.
+function isFramedRank(lines: string[], row: number, left: number, right: number) {
+  const line = lines[row];
+  if (!/^[│┃][ 　]*[A-ZＡ-Ｚ]級[ 　]*[│┃]$/.test(line.slice(left, right + 1))) return false;
+  const start = getDisplayWidth(line.slice(0, left));
+  const end = start + getDisplayWidth(line.slice(left, right + 1)) + 2;
+  const top = substringByDisplayCols(lines[row - 1] ?? '', start, end).match(/^[┌┏]([─━]+)[┐┓]/);
+  const bottom = substringByDisplayCols(lines[row + 1] ?? '', start, end).match(/^[└┗]([─━]+)[┘┛]/);
+  return !!top && top[1] === bottom?.[1] && Math.abs(getDisplayWidth(top[0]) - (end - start - 2)) <= 2;
+}
 
 // --- Helper functions ---
 const isVerticallyIsolatedAt = (lines: string[], lineIdx: number, colStart: number, colEnd: number, padding: number = 8): boolean => {
@@ -563,7 +574,8 @@ export function segmentContentForTest(content: string): WorkerTextSegment[] {
       // Blocks: single AA art chars (人,ノ), fullwidth punctuation only (（）), special chars
       // Allows: hiragana (お,え〜), katakana sound effects, kanji text
       const hasHiragana = RE_STANDARD_HIRAGANA.test(part);
-      const isNeverSelectable = RE_DISQUALIFIED.test(part) || !RE_MEANINGFUL_JP.test(part) || isStructuralAaFragmentText(part) || (!hasHiragana && isAllAAOnly && jpCharsMatch.length <= 1);
+      const framedRank = /^[A-ZＡ-Ｚ]級$/.test(part) && isInsideBox && isFramedRank(lines, lineIdx, leftBorderIdx, rightBorderIdx);
+      const isNeverSelectable = RE_DISQUALIFIED.test(part) || !RE_MEANINGFUL_JP.test(part) || (!framedRank && isStructuralAaFragmentText(part)) || (!hasHiragana && isAllAAOnly && jpCharsMatch.length <= 1);
       const isAllSidesBlankQualified = isAllSidesBlank && !isNeverSelectable;
 
       // Relaxed path first (isAllSidesBlank already computed) to short-circuit the expensive strict regex
@@ -714,7 +726,17 @@ export function segmentContentForTest(content: string): WorkerTextSegment[] {
                         (lines.length === 1 || getStrictlyIsolated());
       const isDialogueBox = isInsideBox && leftBorderIsBoxPipe && rightBorderIsBoxPipe;
       const isBodyText = text === threadText && RE_PROSE.test(text) && !getIsDrawing();
-      const isAutoSelected = RE_AUTO_SELECTED.test(part) || isNaturalJapaneseAutoSelected || isBodyText ||
+      const besideArt = !isNeverSelectable && RE_STRICT_BLANK.test(rightContent) &&
+                        !RE_STRICT_BLANK.test(leftContent) && getDisplayWidth(trailingSpaces) >= 4;
+      const sidePhrase = besideArt && (
+        ((/^[ァ-ヶー]{5,}[ねよなわ]$/.test(text) || /^[ぁ-ん]ー{2,}[ぁ-ん][♪！!]$/.test(text)) && getStrictlyIsolated()) ||
+        (/^[一-龯][A-Z]{2,8}[一-龯]$/.test(text) && new Set(text.slice(1, -1)).size >= 2 &&
+          !RE_AA_CHARS.test(text[0]) && !RE_AA_CHARS.test(text.at(-1)) && getSafeVertCtx())
+      );
+      const repeatedSound = /^([ｦ-ﾝ]{2,3})\1{2,}$/.test(text) && new Set(text).size >= 2 &&
+                            RE_STRICT_BLANK.test(leftContent) && RE_STRICT_BLANK.test(rightContent);
+      const isAutoSelected = framedRank || sidePhrase || repeatedSound ||
+                             RE_AUTO_SELECTED.test(part) || isNaturalJapaneseAutoSelected || isBodyText ||
                              RE_KANA_CRY.test(text) || RE_HALF_EFFECT.test(text) ||
                              (hasDialogueSpelling(text) && (isDialogueBox || !isTouchingBar)) ||
                              isOpenEnd || (isShortDialogue && isDialogueBox && getSafeVertCtx());
@@ -725,7 +747,13 @@ export function segmentContentForTest(content: string): WorkerTextSegment[] {
       const crowdedEffect = RE_HALF_EFFECT.test(text) && text.length <= 3 && !isDialogueBox &&
                             !RE_STRICT_BLANK.test(leftContent) && RE_STRICT_BLANK.test(rightContent) &&
                             !getStrictlyIsolated();
-      const allowAutoSelection = isJapanese && (!shortNumber || isOpenEnd) && !crowdedEffect && !ambiguousLabel &&
+      // A protruding stroke on one row is common; strokes covering both rows indicate embedded art.
+      const wrappedByArt = besideArt && /[A-Za-z]/.test(text) && [lines[lineIdx - 1], lines[lineIdx + 1]].every(row => {
+        if (!row) return false;
+        const start = getDisplayWidth(leftContent);
+        return /[|:ﾆ∧∨/\\]{2}/.test(substringByDisplayCols(row, start, start + 6));
+      });
+      const allowAutoSelection = isJapanese && !wrappedByArt && (!shortNumber || isOpenEnd) && !crowdedEffect && !ambiguousLabel &&
                                  !needsManualSelection(text, isAllAAOnly);
 
       newSegments.push({

@@ -1,7 +1,13 @@
 import { logEvent, logFailure } from "../services/diagnostics";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import { CheckCircle2, RefreshCw, Save, Server, Trash2, X } from "@lucide/solid";
-import type { ProviderModelInfo, TranslationProfile, TranslationProvider } from "../types";
+import type {
+  ProviderModelInfo,
+  TranslationProfile,
+  TranslationProfileInput,
+  TranslationProvider,
+} from "../types";
+import { modelEfforts, parallelism, type ReasoningEffort } from "../src/shared/chatgpt-settings";
 import { DEFAULT_GEMINI_MODEL } from "../src/shared/gemini-models";
 import { isBrowserDeployTarget } from "../src/shared/runtime";
 
@@ -11,16 +17,9 @@ interface ProfileModalProps {
   profiles: TranslationProfile[];
   activeProfileId?: string;
   onSelectProfile: (id: string) => void;
-  onSaveProfile: (profile: {
-    id?: string;
-    name: string;
-    provider: TranslationProvider;
-    baseUrl: string;
-    model: string;
-    maxContextTokens?: number;
-    apiKey?: string;
-    isDefault: boolean;
-  }) => Promise<TranslationProfile>;
+  onSaveProfile: (
+    profile: TranslationProfileInput & { id?: string },
+  ) => Promise<TranslationProfile>;
   onDeleteProfile: (id: string) => Promise<void>;
   onTestProfile: (id: string) => Promise<void>;
   onFetchModels: (id: string) => Promise<ProviderModelInfo[]>;
@@ -32,6 +31,8 @@ const serverEmptyForm = {
   provider: "openai-compatible" as TranslationProvider,
   baseUrl: "http://127.0.0.1:11434",
   model: "llama3.1",
+  reasoningEffort: undefined as ReasoningEffort | undefined,
+  parallelism: undefined as number | undefined,
   maxContextTokens: 4096,
   apiKey: "",
   isDefault: false,
@@ -76,6 +77,8 @@ const profileForm = (profile: TranslationProfile) => ({
   provider: profile.provider,
   baseUrl: profile.baseUrl,
   model: profile.model,
+  reasoningEffort: profile.reasoningEffort,
+  parallelism: profile.parallelism,
   maxContextTokens:
     profile.maxContextTokens ?? (profile.provider === "openai-compatible" ? 4096 : undefined),
   apiKey: "",
@@ -104,6 +107,15 @@ export const ProfileModal = (props: ProfileModalProps) => {
   const setStatus = (status: string) => setDraft((prev) => ({ ...prev, status }));
 
   const isPlan = () => form().provider === "chatgpt";
+  const supported = (id: string) =>
+    modelEfforts(id, draft().models.find((m) => m.id === id)?.reasoningEfforts);
+  const chooseModel = (model: string) => {
+    const effort = form().reasoningEffort;
+    setForm({
+      model,
+      reasoningEffort: effort && supported(model).includes(effort) ? effort : undefined,
+    });
+  };
   const [account, setAccount] = createSignal("");
   const [authStatus, setAuthStatus] = createSignal("");
   const authPath = (id: string) => "/api/chatgpt/" + encodeURIComponent(id);
@@ -206,7 +218,9 @@ export const ProfileModal = (props: ProfileModalProps) => {
       if (id !== form().id) return;
       setDraft((prev) => ({ ...prev, models: discovered }));
       if (discovered.length > 0 && !discovered.some((model) => model.id === form().model)) {
-        setForm({ model: discovered[0].id });
+        chooseModel(discovered[0].id);
+      } else if (isPlan()) {
+        chooseModel(form().model);
       }
       setStatus(
         discovered.length > 0
@@ -393,7 +407,7 @@ export const ProfileModal = (props: ProfileModalProps) => {
                           class="aa-input w-full rounded px-3 py-2"
                           aria-label="ChatGPT 모델"
                           value={form().model}
-                          onChange={(e) => setForm({ model: e.currentTarget.value })}
+                          onChange={(e) => chooseModel(e.currentTarget.value)}
                         >
                           <For each={draft().models}>
                             {(model) => <option value={model.id}>{model.name}</option>}
@@ -418,6 +432,55 @@ export const ProfileModal = (props: ProfileModalProps) => {
                       </datalist>
                     </Show>
                   </div>
+                </Show>
+                <Show when={isPlan() && account()}>
+                  <label class="aa-muted space-y-1 text-sm">
+                    <span>추론 강도</span>
+                    <select
+                      class="aa-input w-full rounded px-3 py-2"
+                      aria-label="추론 강도"
+                      value={form().reasoningEffort ?? ""}
+                      onChange={(e) =>
+                        setForm({
+                          reasoningEffort: (e.currentTarget.value || undefined) as
+                            | ReasoningEffort
+                            | undefined,
+                        })
+                      }
+                    >
+                      <option value="">자동 (모델 기본값)</option>
+                      <For each={supported(form().model)}>
+                        {(effort) => (
+                          <option value={effort}>
+                            {
+                              {
+                                none: "없음",
+                                low: "낮음",
+                                medium: "보통",
+                                high: "높음",
+                                xhigh: "매우 높음",
+                                max: "최대",
+                              }[effort]
+                            }{" "}
+                            ({effort})
+                          </option>
+                        )}
+                      </For>
+                    </select>
+                  </label>
+                  <label class="aa-muted space-y-1 text-sm">
+                    <span>병렬 요청 수</span>
+                    <select
+                      class="aa-input w-full rounded px-3 py-2"
+                      aria-label="병렬 요청 수"
+                      value={String(parallelism(form().parallelism))}
+                      onChange={(e) => setForm({ parallelism: Number(e.currentTarget.value) })}
+                    >
+                      <option value="1">1개 (순차)</option>
+                      <option value="2">2개</option>
+                      <option value="3">3개</option>
+                    </select>
+                  </label>
                 </Show>
                 <Show when={!isPlan()}>
                   <label class="aa-muted space-y-1 text-sm">

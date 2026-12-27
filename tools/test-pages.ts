@@ -85,6 +85,13 @@ try {
   await page.getByText("야루오는 책을 읽습니다.", { exact: true }).first().waitFor();
   await page.getByText("학우입니다.", { exact: true }).first().waitFor();
   await page.getByText("스승님입니다.", { exact: true }).first().waitFor();
+  const tooltip = page.getByRole("tooltip");
+  const translated = page.locator(".aa-aa-translated").filter({ hasText: "학우입니다." });
+  await translated.hover();
+  await tooltip.getByText("学生です。", { exact: true }).waitFor({ timeout: 3000 });
+  await tooltip.getByText("학우입니다.", { exact: true }).waitFor();
+  await page.keyboard.press("Escape");
+  await tooltip.waitFor({ state: "hidden" });
   await log.getByText(/hdTrans · 일괄 번역 .*건 완료/).waitFor();
   assert.doesNotMatch(await log.innerText(), /学生|先生|학우|스승님|aa\.txt/);
   await page.getByRole("button", { name: "접기", exact: true }).click();
@@ -102,6 +109,9 @@ try {
   await page.getByRole("button", { name: "비우기", exact: true }).click();
   await log.getByText("아직 기록이 없습니다.").waitFor();
   await logButton.click();
+  await page.getByTitle("읽기 전용 뷰어 모드 (Light Mode)").click();
+  await page.locator("[data-review]").filter({ hasText: "스승님입니다." }).focus();
+  await tooltip.getByText("先生です。", { exact: true }).waitFor({ timeout: 3000 });
   await page.getByTitle("텍스트 편집 모드").click();
   const editor = page.locator("textarea:visible");
   await editor.fill("今日は本を読みます。");
@@ -115,6 +125,13 @@ try {
     requests.every((path) => path.startsWith(url) && !path.includes("/api/")),
     requests.join("\n"),
   );
+  await editor.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(4, 5));
+  await tooltip.getByText("今日は本を読みます。", { exact: true }).waitFor({ timeout: 3000 });
+  await page.getByTitle("자동 감지 번역 모드").click();
+  await page.reload();
+  await page.locator(".aa-aa-translated").filter({ hasText: "오늘은 책을 읽습니다." }).hover();
+  await tooltip.getByText("今日は本を読みます。", { exact: true }).waitFor({ timeout: 3000 });
+  await page.getByTitle("텍스트 편집 모드").click();
   const status = page.getByRole("status");
   await editor.fill("첫 번째 편집");
   await editor.fill("마지막 편집");

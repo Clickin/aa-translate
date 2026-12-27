@@ -231,7 +231,7 @@ export class ChatGPTAccounts {
     });
   }
 
-  async request(id: string, path: "models" | "responses", body?: unknown) {
+  async request(id: string, path: "models" | "responses", body?: unknown, signal?: AbortSignal) {
     const file = this.path(id) + ".session";
     const { access } = await this.credentials(file);
     const send = (token: string) =>
@@ -240,7 +240,9 @@ export class ChatGPTAccounts {
         method: body ? "POST" : "GET",
         body: JSON.stringify(body),
         redirect: "error",
-        signal: AbortSignal.timeout(180000),
+        signal: signal
+          ? AbortSignal.any([signal, AbortSignal.timeout(180000)])
+          : AbortSignal.timeout(180000),
       });
     let response = await send(access);
     if (response.status === 401) {

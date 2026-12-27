@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { TextSegment } from "../types";
+import { editReviewedText, restoreReviewedText, reviewPairs, reviewAt } from "../src/shared/review";
 import { selectBox } from "../src/shared/manual-selection";
 import {
   applyTranslations,
@@ -44,6 +45,29 @@ test("skips already translated selected segments when building translation group
   ]);
 
   assert.deepEqual(groups, [{ ids: ["c"], text: "未翻訳です。" }]);
+});
+
+test("review follows joined Japanese and repeated translations by position across edits", () => {
+  const input = [
+    segment("a", "今日は"),
+    segment("b", "晴れですね。"),
+    segment("gap", " ", false),
+    segment("c", "いい天気。"),
+  ];
+  const { result } = applyTranslations(input, groupSelectedJapaneseSentences(input), [
+    "맑다",
+    "맑다",
+  ]);
+  const pairs = reviewPairs(result);
+  assert.equal(pairs.get("a").original, "今日は晴れですね。");
+  assert.equal(pairs.get("c").original, "いい天気。");
+  const changed = editReviewedText(result, "맑다 맑다", "앞 맑다 맑다", 2);
+  const restored = restoreReviewedText([segment("a", "앞 맑다 맑다", false)], changed);
+  assert.equal(restored.map((s) => s.text).join(""), "앞 맑다 맑다");
+  assert.equal(new Set(restored.map((s) => s.id)).size, restored.length);
+  assert.equal(reviewPairs(restored).get(reviewAt(restored, 5, 6)).original, "いい天気。");
+  assert.equal(reviewPairs(restored).get(reviewAt(restored, 2, 3)).original, "今日は晴れですね。");
+  assert.equal(reviewAt(restored, 2, 6), undefined);
 });
 
 test("failed and blank groups keep every original segment and selection", () => {
@@ -105,6 +129,11 @@ test("vertical box selection preserves borders and maps one translation across r
   );
   const { result } = applyTranslations(selected, groups, ["감사"]);
   assert.equal(result.map((s) => s.text).join(""), "│감│\n│사│\n│　│");
+  const pairs = reviewPairs(result);
+  for (const id of groups[0].ids) {
+    assert.equal(pairs.get(id).original, "ありが");
+    assert.equal(pairs.get(id).translation.trimEnd(), "감사");
+  }
   const horizontal = selectBox(
     selected,
     new Map(groups[0].ids.map((id) => [id, [0, 1] as [number, number]])),

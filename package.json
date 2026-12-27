@@ -15,7 +15,7 @@
     "build:server": "tsc -p tsconfig.server.json",
     "build": "pnpm build:client && pnpm build:server",
     "package:sfx": "pnpm build:client && node tools/package-sfx.ts",
-    "package:bun-aot": "pnpm build:client && bun compile --asset=dist/client tools/bun-entry.mjs --outfile dist/aa-translator-bun-aot",
+    "package:bun-aot": "pnpm build:client && bun compile --asset=dist/client tools/bun-entry.ts --outfile dist/aa-translator-bun-aot",
     "start:server": "node --env-file-if-exists=.env dist/server/src/server/node-entry.js",
     "preview": "vp preview",
     "preview:pages": "vp preview --mode pages --host localhost --port 4174 --outDir dist/client",
@@ -24,7 +24,7 @@
     "lint:fix": "vp lint --fix .",
     "format": "vp fmt --write App.tsx components services src tests/*.test.ts tools index.tsx vite.config.ts types.ts",
     "format:check": "vp fmt --check App.tsx components services src tests/*.test.ts tools index.tsx vite.config.ts types.ts",
-    "check": "tsc --noEmit && tsc -p tsconfig.server.json --noEmit",
+    "check": "tsc --noEmit && tsc -p tsconfig.server.json --noEmit && tsc -p tsconfig.bun.json",
     "test": "node --import tsx --test tests/**/*.test.ts",
     "test:pages": "tsx tools/test-pages.ts"
   },
@@ -43,6 +43,7 @@
   "devDependencies": {
     "@solidjs/vite-plugin": "^3.0.1",
     "@tailwindcss/vite": "^4.3.5",
+    "@types/bun": "1.5.0",
     "@types/node": "^26.6.12",
     "@types/proper-lockfile": "4.1.4",
     "hdtrans": "0.9.10",

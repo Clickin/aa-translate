@@ -276,6 +276,37 @@ test("right-edge dialogue excludes drawing strokes and keeps numeric slashes", (
   assert.deepEqual(smartTexts("ﾆﾆﾆﾆ    ていうか16／16でも…"), ["ていうか16／16でも…"]);
 });
 
+test("short grade labels need a closed, aligned box, not isolated bars", () => {
+  for (const label of ["A級", "Ｓ級"]) {
+    assert.deepEqual(smartTexts(`┌────┐\n│　${label}　│\n└────┘`), [label]);
+    assert.deepEqual(smartTexts(`│　${label}　│`), []);
+    assert.deepEqual(smartTexts(`┌────┐\n│　${label}　│\n        └────┘`), []);
+  }
+  assert.deepEqual(smartTexts("┌────┐\n│　A人　│\n└────┘"), []);
+});
+
+test("open margins admit mixed terms, kana and repeated sounds without selecting strokes", () => {
+  for (const text of ["対NPC戦", "チョコレートね", "はーーい♪"]) {
+    assert.deepEqual(smartTexts(`|||::::\n|||::::　　${text}\n|||::::`), [text]);
+  }
+  assert.deepEqual(smartTexts("　　ｸｽｸｽｸｽ"), ["ｸｽｸｽｸｽ"]);
+  assert.deepEqual(smartTexts("　　ﾊﾘﾊﾘﾊﾘ"), []);
+  assert.deepEqual(smartTexts("ﾆﾆﾆ/　四、作戦の結果を報告します。"), [
+    "四、作戦の結果を報告します。",
+  ]);
+  assert.deepEqual(smartTexts("|||::::　　対VVV戦"), []);
+});
+
+test("an AA overhang on both sides of mixed prose keeps it manual", () => {
+  const text = "PCの使い方を説明します";
+  const top = "|:::::::::::::|";
+  const row = "|::::|　　" + text;
+  assert.deepEqual(smartTexts([top, row, "|::::|"].join("\n")), [text]);
+  const wrapped = [top, row, top].join("\n");
+  assert.deepEqual(smartTexts(wrapped), []);
+  assert.ok(segmentContentForTest(wrapped).some((s) => s.isJapanese && s.text === text));
+});
+
 test("post headers are inert, while body reactions and numbered replies are selected", () => {
   const header = "760 名前：普通の名無しさん[sage] 投稿日：2016/06/14(火) 12:34:56 ID:abc";
   const fullWidth = "７６３：名前：名無しさん 投稿日：2016/06/14(火) ID:abc";

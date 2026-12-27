@@ -1,5 +1,6 @@
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import { efforts, parallelism } from '../../shared/chatgpt-settings.js';
 import type { TranslationProfileInput } from '../../../types.js';
 import { DEFAULT_GEMINI_MODEL } from '../../shared/gemini-models.js';
 import type { PublicTranslationProfile, StoredTranslationProfile } from '../providers/types.js';
@@ -21,6 +22,14 @@ const normalizeMaxContextTokens = (value?: number): number | undefined => {
   const normalized = Math.floor(value);
   return normalized > 0 ? normalized : undefined;
 };
+
+function chatGPTSettings(input: TranslationProfileInput) {
+  if (input.provider !== 'chatgpt') return {};
+  return {
+    reasoningEffort: efforts.includes(input.reasoningEffort) ? input.reasoningEffort : undefined,
+    parallelism: parallelism(input.parallelism),
+  };
+}
 
 export class ProfileStore {
   constructor(private readonly filePath: string) {}
@@ -47,6 +56,7 @@ export class ProfileStore {
     const profiles = await this.read();
     const profile: StoredTranslationProfile = {
       id: globalThis.crypto.randomUUID(),
+      ...chatGPTSettings(input),
       name: input.name.trim(),
       provider: input.provider,
       baseUrl: input.baseUrl.trim(),
@@ -72,6 +82,7 @@ export class ProfileStore {
     if (existing.provider !== input.provider && (existing.provider === 'chatgpt' || input.provider === 'chatgpt')) throw new Error('ChatGPT는 별도 프로필로 등록하세요.');
     const updated: StoredTranslationProfile = {
       ...existing,
+      ...chatGPTSettings(input),
       name: input.name.trim(),
       provider: input.provider,
       baseUrl: input.baseUrl.trim(),
@@ -126,11 +137,13 @@ const publicProfile = (profile: StoredTranslationProfile): PublicTranslationProf
   baseUrl: profile.baseUrl,
   model: profile.model.trim(),
   maxContextTokens: profile.maxContextTokens,
+  ...chatGPTSettings(profile),
   hasApiKey: Boolean(profile.apiKey),
   isDefault: profile.isDefault,
 });
 
 const normalizeProfile = (profile: StoredTranslationProfile): StoredTranslationProfile => ({
   ...profile,
+  ...chatGPTSettings(profile),
   model: profile.model.trim(),
 });

@@ -7,10 +7,96 @@ import { tmpdir } from "node:os";
 import { generateKeyPair, SignJWT } from "jose";
 import { ChatGPTAccounts, resource } from "../src/server/chatgpt-auth";
 import { saveSession } from "../src/server/chatgpt-session";
+import { ProfileStore } from "../src/server/profiles/store";
+import { modelEfforts } from "../src/shared/chatgpt-settings";
 import { createApp } from "../src/server/app";
 import { chatGPTModels, chatGPTBatch, chatGPTSingle } from "../src/server/providers/chatgpt";
 
 const origin = "http://127.0.0.1:3000";
+
+test("ChatGPT settings persist, respect model support and bound parallelism", async (t) => {
+  const dir = await mkdtemp(join(tmpdir(), "aat-settings-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const path = join(dir, "profiles.json");
+  const store = new ProfileStore(path);
+  const profile = await store.save({
+    provider: "chatgpt",
+    name: "Test",
+    model: "gpt-6-luna",
+    baseUrl: "",
+  });
+  assert.equal(profile.parallelism, 3);
+  assert.equal(profile.reasoningEffort, undefined);
+  await store.update(profile.id, { ...profile, reasoningEffort: "none", parallelism: 2 });
+  const saved = (await new ProfileStore(path).list()).find((p) => p.id === profile.id)!;
+  assert.equal(saved.parallelism, 2);
+  assert.equal(saved.reasoningEffort, "none");
+  assert.equal((await store.update(profile.id, { ...profile, parallelism: 999 })).parallelism, 3);
+  assert.ok(modelEfforts(profile.model).includes("none"));
+  assert.ok(!modelEfforts("gpt-6.3-astra").includes("none"));
+  assert.deepEqual(modelEfforts("gpt-6-luna", ["low"]), ["low"]);
+});
+
+test("ChatGPT workers preserve source order and stop dispatching on errors", async () => {
+  const chatgpt = new ChatGPTAccounts();
+  const options = {
+    chatgpt,
+    profile: {
+      id: "test",
+      provider: "chatgpt" as const,
+      name: "Test",
+      baseUrl: "",
+      model: "gpt-6-luna",
+      reasoningEffort: "none" as const,
+      parallelism: 2,
+      isDefault: false,
+    },
+    customDictionary: [],
+    useDefaultDictionary: false,
+    systemInstruction: "translate",
+    texts: Array.from({ length: 97 }, (_, i) => String(i)),
+  };
+  let active = 0,
+    peak = 0;
+  const finished: number[] = [];
+  chatgpt.request = async (_id, _path, body) => {
+    const { reasoning, input } = body as {
+      reasoning: { effort: string };
+      input: { content: string }[];
+    };
+    assert.equal(reasoning.effort, "none");
+    const items: string[] = JSON.parse(input[0].content.split("Input Array: ")[1]);
+    peak = Math.max(peak, ++active);
+    if (items[0] === "0") await new Promise((resolve) => setTimeout(resolve, 15));
+    active--;
+    finished.push(Number(items[0]));
+    const events = [
+      { type: "response.output_text.delta", delta: JSON.stringify(items.map((s) => "번역" + s)) },
+      { type: "response.completed", response: { usage: { input_tokens: 3, output_tokens: 2 } } },
+    ];
+    return new Response(events.map((e) => "data: " + JSON.stringify(e) + "\n\n").join(""));
+  };
+  const result = await chatGPTBatch(options);
+  assert.equal(peak, 2);
+  assert.equal(finished[0], 32);
+  assert.deepEqual(
+    result.translations,
+    options.texts.map((s) => "번역" + s),
+  );
+  assert.deepEqual(result.usage, { inputTokens: 12, outputTokens: 8, requestCount: 4, cost: 0 });
+  peak = 0;
+  await chatGPTBatch({ ...options, profile: { ...options.profile, parallelism: 1 } });
+  assert.equal(peak, 1);
+  let calls = 0;
+  chatgpt.request = async (_id, _path, _body, signal) => {
+    if (++calls === 1) throw new Error("ChatGPT failed: 429");
+    return new Promise<Response>((_, reject) =>
+      signal!.addEventListener("abort", () => reject(signal!.reason)),
+    );
+  };
+  await assert.rejects(chatGPTBatch(options), /429/);
+  assert.equal(calls, 2);
+});
 
 test("ChatGPT routes are local-only and reject cross-site login and usage", async () => {
   const local = createApp({ localChatGPT: true });
@@ -126,6 +212,7 @@ test("ChatGPT registration, PKCE, identity, scopes, rotation, streamed translati
     assert.equal(url, resource + "/responses");
     const body = JSON.parse(String(init?.body));
     assert.equal(body.store, false);
+    assert.equal("reasoning" in body, false);
     assert.equal(body.stream, true);
     assert.equal(body.input[0].role, "user");
     const events = [

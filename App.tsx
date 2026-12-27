@@ -1,5 +1,6 @@
 import { createEffect, createMemo, createSignal, onSettled, Show } from "solid-js";
 import { FileUpload } from "./components/FileUpload";
+import { editReviewedText } from "./src/shared/review";
 import type { DragMode } from "./src/shared/manual-selection";
 import { Editor } from "./components/Editor";
 import { Toolbar } from "./components/Toolbar";
@@ -262,7 +263,7 @@ function App() {
     const engine = useHdTrans()
       ? "hdTrans"
       : activeProfile()?.provider === "chatgpt"
-        ? "ChatGPT 구독"
+        ? `ChatGPT 구독 · 추론 ${activeProfile().reasoningEffort ?? "자동"}${viewMode() === "smart" ? ` · 최대 ${activeProfile().parallelism ?? 3}개 병렬` : ""}`
         : activeProfile()?.provider === "gemini"
           ? "Gemini"
           : activeProfile()
@@ -323,7 +324,17 @@ function App() {
       const newContent = before + translatedText + after;
 
       setContent(newContent);
-      setSegments([]);
+      if (newContent !== originalContent) {
+        setSegments(
+          editReviewedText(
+            originalSegments,
+            originalContent,
+            newContent,
+            range.start + translatedText.length,
+            isUnchanged ? undefined : range,
+          ),
+        );
+      }
 
       setLastTranslated({ original: range.text, translated: translatedText });
 
@@ -808,6 +819,9 @@ function App() {
             <div class="space-y-2">
               <div>
                 <span class="aa-linkish font-semibold">선택 모드</span>
+                <p>
+                  번역문에 마우스를 올리거나 편집 모드에서 단어를 선택하면 원문을 볼 수 있습니다.
+                </p>
                 <p>
                   1 가로 · 2 세로 · 3 해제. 같은 키를 다시 누르거나 Esc로 클릭 선택으로 돌아갑니다.
                 </p>

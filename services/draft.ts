@@ -22,7 +22,11 @@ export function loadDraft(): Draft | undefined {
       !Array.isArray(draft.segments) ||
       !draft.segments.every(
         (s: TextSegment) =>
-          typeof s?.id === "string" && typeof s.text === "string" && typeof s.original === "string",
+          typeof s?.id === "string" &&
+          typeof s.text === "string" &&
+          typeof s.original === "string" &&
+          (s.reviewGroup === undefined || typeof s.reviewGroup === "string") &&
+          (s.pendingAnalysis === undefined || typeof s.pendingAnalysis === "boolean"),
       ) ||
       draft.segments.map((s: TextSegment) => s.text).join("") !== draft.content
     ) {

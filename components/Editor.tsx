@@ -1,8 +1,18 @@
 import { logFailure } from "../services/diagnostics";
-import { createEffect, createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
+import {
+  createEffect,
+  createMemo,
+  createSignal,
+  For,
+  Match,
+  onSettled,
+  Show,
+  Switch,
+} from "solid-js";
 import type { JSX } from "@solidjs/web";
 import type { SelectionRange, TextSegment, ViewMode } from "../types";
 import { dragModes, selectBox, type DragMode } from "../src/shared/manual-selection";
+import { editReviewedText, restoreReviewedText, reviewAt, reviewPairs } from "../src/shared/review";
 import SegmentationWorker from "../workers/segmentation.worker?worker";
 
 interface EditorProps {
@@ -20,6 +30,39 @@ interface EditorProps {
 
 export const Editor = (props: EditorProps) => {
   const [fontSize, setFontSize] = createSignal(16);
+  const pairs = createMemo(() => reviewPairs(props.segments));
+  const [preview, setPreview] = createSignal<{
+    id: string;
+    mode: ViewMode;
+    left: number;
+    top: number;
+    above: boolean;
+  }>();
+  const dismiss = () => setPreview(undefined);
+  const showReview = (id: string, x: number, y: number) => {
+    const above = y > window.innerHeight / 2;
+    setPreview({
+      id,
+      mode: props.viewMode,
+      left: Math.max(8, Math.min(x, window.innerWidth - 416)),
+      top: above ? y - 20 : y + 24,
+      above,
+    });
+  };
+  const reviewEvents = {
+    onPointerEnter: (e: PointerEvent) => {
+      const el = e.currentTarget as HTMLElement;
+      if (!dragState && !e.buttons && el.dataset.review)
+        showReview(el.dataset.review, e.clientX, e.clientY);
+    },
+    onPointerLeave: dismiss,
+    onFocus: (e: FocusEvent) => {
+      const el = e.currentTarget as HTMLElement;
+      const rect = el.getBoundingClientRect();
+      if (el.dataset.review) showReview(el.dataset.review, rect.left, rect.top);
+    },
+    onBlur: dismiss,
+  };
   let worker: Worker | undefined;
   let requestId = 0;
   let dragOverlay: HTMLDivElement;
@@ -35,16 +78,24 @@ export const Editor = (props: EditorProps) => {
     const end = textarea.selectionEnd;
     const text = textarea.value.substring(start, end);
     props.onSelectionChange(text.trim() ? { start, end, text } : null);
+    const id = text.trim() && reviewAt(props.segments, start, end);
+    if (id) {
+      const rect = textarea.getBoundingClientRect();
+      showReview(id, rect.right - 424, rect.top);
+    } else dismiss();
   };
 
   const handleRawChange: JSX.EventHandler<HTMLTextAreaElement, InputEvent> = (e) => {
-    props.onChange(e.currentTarget.value);
-    // Re-segment the edited text when switching back to smart mode.
-    if (props.segments.length > 0) props.onSegmentsChange([]);
+    dismiss();
+    const { value, selectionEnd } = e.currentTarget;
+    if (props.segments.length)
+      props.onSegmentsChange(editReviewedText(props.segments, props.content, value, selectionEnd));
+    props.onChange(value);
   };
 
   onSettled(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") dismiss();
       if (
         props.viewMode !== "smart" ||
         props.busy ||
@@ -76,7 +127,10 @@ export const Editor = (props: EditorProps) => {
   });
 
   createEffect(
-    () => props.viewMode === "smart" && props.segments.length === 0 && props.content,
+    () =>
+      props.viewMode === "smart" &&
+      (!props.segments.length || props.segments.some((s) => s.pendingAnalysis)) &&
+      props.content,
     (content) => {
       if (!content) return;
 
@@ -87,7 +141,7 @@ export const Editor = (props: EditorProps) => {
         e: MessageEvent<{ type: string; requestId: number; segments: TextSegment[] }>,
       ) => {
         if (e.data.type === "result" && e.data.requestId === currentRequestId) {
-          props.onSegmentsChange(e.data.segments);
+          props.onSegmentsChange(restoreReviewedText(e.data.segments, props.segments));
         }
       };
       worker.addEventListener("message", handleMessage);
@@ -232,6 +286,29 @@ export const Editor = (props: EditorProps) => {
         </button>
       </div>
 
+      <Show when={preview()?.mode === props.viewMode && pairs().get(preview().id)}>
+        {(pair) => (
+          <div
+            role="tooltip"
+            id="aa-review"
+            class="aa-panel fixed z-[60] max-h-[40vh] w-[min(25rem,calc(100vw-1rem))] overflow-auto rounded-md border p-3 text-sm shadow-xl whitespace-pre-wrap break-words pointer-events-none"
+            style={{
+              left: preview().left + "px",
+              top: preview().top + "px",
+              transform: preview().above ? "translateY(-100%)" : "none",
+            }}
+          >
+            <div class="aa-muted mb-1 text-xs">원문</div>
+            <div lang="ja" class="aa-title">
+              {pair().original}
+            </div>
+            <div class="aa-muted mt-2 mb-1 text-xs">번역문</div>
+            <div lang="ko" class="aa-title">
+              {pair().translation.trimEnd()}
+            </div>
+          </div>
+        )}
+      </Show>
       <Switch>
         <Match when={props.viewMode === "viewer"}>
           <div
@@ -241,8 +318,25 @@ export const Editor = (props: EditorProps) => {
               "background-color": getViewerBackgroundColor(),
             }}
             onWheel={handleWheel}
+            onScroll={dismiss}
           >
-            {props.content}
+            <Show when={pairs().size} fallback={props.content}>
+              <For each={props.segments} keyed={(s) => s.id}>
+                {(seg) => (
+                  <Show when={seg().isTranslated && seg().text} fallback={seg().text}>
+                    <span
+                      {...reviewEvents}
+                      data-review={seg().id}
+                      tabindex="0"
+                      aria-describedby={preview()?.id === seg().id ? "aa-review" : undefined}
+                      class="cursor-help"
+                    >
+                      {seg().text}
+                    </span>
+                  </Show>
+                )}
+              </For>
+            </Show>
           </div>
         </Match>
         <Match when={props.viewMode === "raw"}>
@@ -250,6 +344,7 @@ export const Editor = (props: EditorProps) => {
             value={props.content}
             readonly={props.busy}
             onInput={handleRawChange}
+            onBlur={dismiss}
             onSelect={handleSelect}
             onMouseUp={handleSelect}
             onKeyUp={handleSelect}
@@ -267,6 +362,7 @@ export const Editor = (props: EditorProps) => {
             ]}
             style={{ "font-size": `${fontSize()}px` }}
             onWheel={handleWheel}
+            onScroll={dismiss}
             onPointerDown={handlePointerDown}
             onPointerMove={handlePointerMove}
             onPointerUp={handlePointerUp}
@@ -284,6 +380,10 @@ export const Editor = (props: EditorProps) => {
                 >
                   <span
                     id={seg().id}
+                    {...reviewEvents}
+                    data-review={seg().isTranslated ? seg().id : undefined}
+                    tabindex={seg().isTranslated && seg().text ? 0 : undefined}
+                    aria-describedby={preview()?.id === seg().id ? "aa-review" : undefined}
                     onClick={(e) => {
                       e.stopPropagation();
                       toggleSegmentSelection(seg().id);
@@ -292,7 +392,7 @@ export const Editor = (props: EditorProps) => {
                       "rounded px-0.5 transition-colors duration-75 inline-block",
                       {
                         "cursor-pointer": !props.dragMode && !seg().isTranslated,
-                        "aa-aa-translated pointer-events-none": seg().isTranslated,
+                        "aa-aa-translated cursor-help": seg().isTranslated,
                         "aa-aa-selected": !seg().isTranslated && seg().isSelected,
                         "aa-aa-japanese underline decoration-dotted":
                           !seg().isTranslated && !seg().isSelected,

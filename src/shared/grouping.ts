@@ -90,20 +90,21 @@ export function applyTranslations(
   translations: string[],
 ) {
   if (groups.length !== translations.length) throw new Error("번역 항목 수가 일치하지 않습니다.");
-  const replacements = new Map<string, string>();
+  const replacements = new Map<string, { text: string; reviewGroup?: string }>();
   let completed = 0;
   groups.forEach((group, index) => {
     const text = translations[index];
     if (!text?.trim() || text.trim() === group.text.trim()) return;
     const slots = group.vertical ? verticalSlots(text, group.ids.length) : [text];
-    group.ids.forEach((id, i) => replacements.set(id, slots[i] ?? ""));
+    const reviewGroup = group.ids.length > 1 ? crypto.randomUUID() : undefined;
+    group.ids.forEach((id, i) => replacements.set(id, { text: slots[i] ?? "", reviewGroup }));
     completed++;
   });
   const result = segments.map((segment) => {
-    const text = replacements.get(segment.id);
-    return text === undefined
+    const replacement = replacements.get(segment.id);
+    return replacement === undefined
       ? segment
-      : { ...segment, text, isSelected: false, isTranslated: true };
+      : { ...segment, ...replacement, isSelected: false, isTranslated: true };
   });
   return { result, completed };
 }

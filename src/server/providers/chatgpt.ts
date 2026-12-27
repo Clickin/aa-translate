@@ -1,4 +1,5 @@
 import { EventSourceParserStream } from "eventsource-parser/stream";
+import { efforts, parallelism } from "../../shared/chatgpt-settings.js";
 import { generateDictionaryPrompt } from "../../shared/prompts.js";
 import {
   buildIndexedBatchContent,
@@ -19,11 +20,25 @@ function local({ chatgpt }: ProviderListModelsOptions) {
 export async function chatGPTModels(options: ProviderListModelsOptions) {
   const response = await local(options).request(options.profile.id, "models");
   const { models } = (await response.json()) as {
-    models: { visibility: string; slug: string; display_name: string }[];
+    models: {
+      visibility: string;
+      slug: string;
+      display_name: string;
+      supported_reasoning_levels?: (string | { effort: string })[];
+    }[];
   };
   const available = models
     .filter((m) => m.visibility === "list" && m.slug)
-    .map((m) => ({ id: m.slug, name: m.display_name || m.slug }));
+    .map((m) => {
+      const levels = m.supported_reasoning_levels?.map((level) =>
+        typeof level === "string" ? level : level.effort,
+      );
+      return {
+        id: m.slug,
+        name: m.display_name || m.slug,
+        ...(levels && { reasoningEfforts: efforts.filter((effort) => levels.includes(effort)) }),
+      };
+    });
   if (!available.length) throw new Error("ChatGPT 사용 가능한 모델이 없습니다.");
   return available;
 }
@@ -32,14 +47,23 @@ async function infer(
   options: ProviderTranslateOptions | ProviderBatchTranslateOptions,
   model: string,
   content: string,
+  signal?: AbortSignal,
 ) {
-  const response = await local(options).request(options.profile.id, "responses", {
-    model,
-    instructions: options.systemInstruction,
-    input: [{ role: "user", content }],
-    store: false,
-    stream: true,
-  });
+  const response = await local(options).request(
+    options.profile.id,
+    "responses",
+    {
+      model,
+      ...(options.profile.reasoningEffort && {
+        reasoning: { effort: options.profile.reasoningEffort },
+      }),
+      instructions: options.systemInstruction,
+      input: [{ role: "user", content }],
+      store: false,
+      stream: true,
+    },
+    signal,
+  );
   if (!response.body) throw new Error("ChatGPT 응답 없음");
   const events = response.body
     .pipeThrough(new TextDecoderStream())
@@ -103,13 +127,31 @@ export async function chatGPTBatch(options: ProviderBatchTranslateOptions) {
   );
   const model = await selectedModel(options);
   const usage = { inputTokens: 0, outputTokens: 0, requestCount: 0, cost: 0 };
-  const translations: string[] = [];
-  for (const chunk of chunks) {
-    const result = await infer(options, model, buildIndexedBatchContent(chunk, dict));
-    translations.push(...parseIndexedBatchTranslations(result.text, chunk.length, "ChatGPT"));
-    usage.inputTokens += result.usage.inputTokens;
-    usage.outputTokens += result.usage.outputTokens;
-    usage.requestCount++;
-  }
-  return { translations, usage };
+  const results: string[][] = [];
+  const controller = new AbortController();
+  let next = 0;
+  const worker = async () => {
+    while (next < chunks.length && !controller.signal.aborted) {
+      const index = next++;
+      const chunk = chunks[index];
+      try {
+        const result = await infer(
+          options,
+          model,
+          buildIndexedBatchContent(chunk, dict),
+          controller.signal,
+        );
+        results[index] = parseIndexedBatchTranslations(result.text, chunk.length, "ChatGPT");
+        usage.inputTokens += result.usage.inputTokens;
+        usage.outputTokens += result.usage.outputTokens;
+        usage.requestCount++;
+      } catch (error) {
+        controller.abort(error);
+        throw error;
+      }
+    }
+  };
+  const count = Math.min(chunks.length, parallelism(options.profile.parallelism));
+  await Promise.all(Array.from({ length: count }, worker));
+  return { translations: results.flat(), usage };
 }
