@@ -1,3 +1,4 @@
+import { chatGPTBatch, chatGPTModels, chatGPTSingle } from './chatgpt.js';
 import type {
   ProviderBatchTranslateOptions,
   ProviderBatchTranslationResult,
@@ -15,6 +16,8 @@ import {
 
 export const translateWithProvider = async (options: ProviderTranslateOptions): Promise<ProviderTranslationResult> => {
   switch (options.profile.provider) {
+    case 'chatgpt':
+      return chatGPTSingle(options);
     case 'gemini':
       return translateWithGemini(options);
     case 'openai-compatible':
@@ -26,6 +29,8 @@ export const translateWithProvider = async (options: ProviderTranslateOptions): 
 
 export const listModelsWithProvider = async (options: ProviderListModelsOptions): Promise<ProviderModelList> => {
   switch (options.profile.provider) {
+    case 'chatgpt':
+      return chatGPTModels(options);
     case 'gemini':
       return listGeminiModels(options);
     case 'openai-compatible':
@@ -39,6 +44,8 @@ export const translateBatchWithProvider = async (
   options: ProviderBatchTranslateOptions,
 ): Promise<ProviderBatchTranslationResult> => {
   switch (options.profile.provider) {
+    case 'chatgpt':
+      return chatGPTBatch(options);
     case 'gemini':
       return translateBatchWithGemini(options);
     case 'openai-compatible':

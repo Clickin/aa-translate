@@ -93,6 +93,7 @@ export const getBrowserStoredProfile = (id?: string): BrowserStoredProfile => {
   if (!profile) {
     throw new Error(id ? `Profile not found: ${id}` : 'Default profile not found.');
   }
+  if (profile.provider === 'chatgpt') throw new Error('ChatGPT 구독은 로컬 실행 파일에서만 지원합니다.');
   return profile;
 };
 
@@ -123,6 +124,7 @@ export const fetchProfiles = async (): Promise<TranslationProfile[]> => {
 
 export const saveProfile = async (profile: TranslationProfileInput & { id?: string }): Promise<TranslationProfile> => {
   if (shouldUseBrowserProfiles()) {
+    if (profile.provider === 'chatgpt') throw new Error('ChatGPT 구독은 로컬 실행 파일에서만 지원합니다.');
     const profiles = readBrowserProfiles();
     const existing = profile.id ? profiles.find((item) => item.id === profile.id) : undefined;
     const saved: BrowserStoredProfile = {

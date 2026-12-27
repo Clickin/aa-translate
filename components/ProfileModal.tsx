@@ -1,4 +1,5 @@
-import { createSignal, For, Show } from "solid-js";
+import { logEvent, logFailure } from "../services/diagnostics";
+import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import { CheckCircle2, RefreshCw, Save, Server, Trash2, X } from "@lucide/solid";
 import type { ProviderModelInfo, TranslationProfile, TranslationProvider } from "../types";
 import { DEFAULT_GEMINI_MODEL } from "../src/shared/gemini-models";
@@ -46,6 +47,14 @@ const browserEmptyForm = {
 };
 
 const defaultsForProvider = (provider: TranslationProvider, isBrowserMode: boolean) => {
+  if (provider === "chatgpt")
+    return {
+      ...browserEmptyForm,
+      name: "ChatGPT 구독",
+      provider,
+      baseUrl: "https://api.openai.com/v1",
+      model: "",
+    };
   if (provider === "gemini") {
     return isBrowserMode
       ? browserEmptyForm
@@ -75,6 +84,7 @@ const profileForm = (profile: TranslationProfile) => ({
 
 export const ProfileModal = (props: ProfileModalProps) => {
   const isBrowserMode = isBrowserDeployTarget();
+  const local = !isBrowserMode && location.hostname === "127.0.0.1";
   const emptyForm = isBrowserMode ? browserEmptyForm : serverEmptyForm;
   const [draft, setDraft] = createSignal(() => {
     const active =
@@ -93,10 +103,73 @@ export const ProfileModal = (props: ProfileModalProps) => {
     setDraft((prev) => ({ ...prev, form: { ...prev.form, ...fields } }));
   const setStatus = (status: string) => setDraft((prev) => ({ ...prev, status }));
 
+  const isPlan = () => form().provider === "chatgpt";
+  const [account, setAccount] = createSignal("");
+  const [authStatus, setAuthStatus] = createSignal("");
+  const authPath = (id: string) => "/api/chatgpt/" + encodeURIComponent(id);
+
+  const planId = createMemo(() => props.isOpen && isPlan() && form().id);
+  createEffect(planId, (id) => {
+    setAccount("");
+    setAuthStatus("");
+    if (!id) return;
+    let disposed = false;
+    const refresh = async () => {
+      try {
+        const response = await fetch(authPath(id) + "/status", { method: "POST" });
+        if (!response.ok) throw new Error();
+        const state = await response.json();
+        if (disposed || id !== form().id) return;
+        setAuthStatus(state.pending ? "로그인 승인 대기 중" : "");
+        if (state.account && !account()) logEvent("ChatGPT 계정 연결 확인");
+        setAccount(state.account || "");
+        if (state.account && !draft().models.length) await loadModels();
+      } catch {
+        if (!disposed) setAuthStatus("실행 파일 또는 127.0.0.1 전용 서버에서 연결하세요.");
+      }
+    };
+    void refresh();
+    window.addEventListener("focus", refresh);
+    return () => {
+      disposed = true;
+      window.removeEventListener("focus", refresh);
+    };
+  });
+
+  const logout = async () => {
+    const id = form().id;
+    if (!id) return;
+    try {
+      const response = await fetch(authPath(id) + "/logout", { method: "POST" });
+      if (!response.ok) throw new Error();
+      const { revoked } = await response.json();
+      if (id !== form().id) return;
+      setAccount("");
+      setDraft((prev) => ({ ...prev, models: [], status: "" }));
+      setAuthStatus(
+        revoked
+          ? "로그아웃했습니다."
+          : "로컬 로그아웃 완료 · ChatGPT 설정에서 연결 해제를 확인하세요.",
+      );
+      logEvent("ChatGPT 로그아웃");
+    } catch {
+      setAuthStatus("로그아웃 실패 · 서버 연결을 확인하세요.");
+    }
+  };
+
   const save = async () => {
-    const saved = await props.onSaveProfile(form());
-    setForm(profileForm(saved));
-    setStatus("저장했습니다.");
+    try {
+      const saved = await props.onSaveProfile(form());
+      setForm(profileForm(saved));
+      setStatus(
+        saved.provider === "chatgpt" && !account()
+          ? "Continue with ChatGPT를 눌러 로그인하세요."
+          : "저장했습니다.",
+      );
+    } catch (error) {
+      logFailure("프로필 저장", error);
+      setStatus("프로필 저장 실패 · 로그를 확인하세요.");
+    }
   };
 
   const test = async () => {
@@ -105,8 +178,19 @@ export const ProfileModal = (props: ProfileModalProps) => {
       setStatus("먼저 저장해야 테스트할 수 있습니다.");
       return;
     }
-    await props.onTestProfile(id);
-    setStatus("연결 테스트를 통과했습니다.");
+    try {
+      logEvent("프로필 연결 테스트 시작");
+      await props.onTestProfile(id);
+      logEvent("프로필 연결 테스트 통과");
+      setStatus("연결 테스트를 통과했습니다.");
+    } catch (error) {
+      logFailure("프로필 연결 테스트", error);
+      setStatus(
+        isPlan()
+          ? "ChatGPT 연결 테스트 실패 · 프로필을 다시 열어 로그인 상태를 확인하세요."
+          : "연결 테스트 실패 · 로그를 확인하세요.",
+      );
+    }
   };
 
   const loadModels = async () => {
@@ -119,6 +203,7 @@ export const ProfileModal = (props: ProfileModalProps) => {
     setIsLoadingModels(true);
     try {
       const discovered = await props.onFetchModels(id);
+      if (id !== form().id) return;
       setDraft((prev) => ({ ...prev, models: discovered }));
       if (discovered.length > 0 && !discovered.some((model) => model.id === form().model)) {
         setForm({ model: discovered[0].id });
@@ -129,6 +214,8 @@ export const ProfileModal = (props: ProfileModalProps) => {
           : "표시할 모델이 없습니다.",
       );
     } catch (error: any) {
+      if (id !== form().id) return;
+      logFailure("모델 목록 조회", error);
       setStatus(error.message || "모델 목록을 불러오지 못했습니다.");
     } finally {
       setIsLoadingModels(false);
@@ -159,7 +246,7 @@ export const ProfileModal = (props: ProfileModalProps) => {
                   <button
                     onClick={() => {
                       props.onSelectProfile(profile.id);
-                      setForm(profileForm(profile));
+                      setDraft({ form: profileForm(profile), models: [], status: "" });
                     }}
                     class={`w-full rounded border px-3 py-2 text-left text-sm ${
                       profile.id === props.activeProfileId ? "aa-button-active" : "aa-button"
@@ -178,7 +265,7 @@ export const ProfileModal = (props: ProfileModalProps) => {
                 )}
               </For>
               <button
-                onClick={() => setForm(emptyForm)}
+                onClick={() => setDraft({ form: emptyForm, models: [], status: "" })}
                 class="aa-button w-full rounded px-3 py-2 text-sm"
               >
                 새 프로필
@@ -188,7 +275,7 @@ export const ProfileModal = (props: ProfileModalProps) => {
             <div class="p-5 space-y-4">
               {isBrowserMode && (
                 <p class="aa-panel-soft aa-muted rounded px-3 py-2 text-xs">
-                  Browser BYOK mode: API key는 이 브라우저 localStorage에만 저장됩니다.
+                  API 키는 이 브라우저에만 저장됩니다. ChatGPT 구독은 로컬 실행 파일에서 이용하세요.
                 </p>
               )}
               <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
@@ -210,78 +297,158 @@ export const ProfileModal = (props: ProfileModalProps) => {
                         e.currentTarget.value as TranslationProvider,
                         isBrowserMode,
                       );
-                      setDraft((prev) => ({ ...prev, form, models: [] }));
+                      setDraft({ form, models: [], status: "" });
                     }}
                   >
+                    <option value="chatgpt" disabled={!local}>
+                      ChatGPT 구독{local ? "" : " (로컬 실행 전용)"}
+                    </option>
                     <option value="gemini">Gemini</option>
                     <option value="openai-compatible">OpenAI-compatible</option>
                   </select>
                 </label>
-                <label class="aa-muted space-y-1 text-sm md:col-span-2">
-                  <span>Base URL</span>
-                  <input
-                    class="aa-input w-full rounded px-3 py-2 font-mono text-xs"
-                    value={form().baseUrl}
-                    onInput={(e) => setForm({ baseUrl: e.currentTarget.value })}
-                  />
-                </label>
-                <div class="aa-muted space-y-1 text-sm">
-                  <div class="flex items-center justify-between gap-2">
-                    <span>Model</span>
-                    <button
-                      type="button"
-                      onClick={loadModels}
-                      disabled={isLoadingModels()}
-                      class="aa-linkish inline-flex items-center gap-1 text-xs disabled:opacity-50"
+                <Show when={isPlan()}>
+                  <section class="aa-panel-soft space-y-2 rounded p-3 text-sm md:col-span-2">
+                    <p>
+                      이 컴퓨터에서 로그인 상태를 유지합니다. 공용 PC에서는 사용 후 로그아웃하세요.
+                      다른 계정은 새 프로필로 등록하세요.
+                    </p>
+                    <p>
+                      ChatGPT 구독 사용 · 번역할 텍스트, 프롬프트와 공용 사전이 OpenAI로 전송됩니다.
+                      구독 사용량 또는 크레딧이 차감될 수 있습니다.
+                    </p>
+                    <a
+                      class="aa-linkish"
+                      href="https://chatgpt.com/settings/usage"
+                      target="_blank"
+                      rel="noopener noreferrer"
                     >
-                      <RefreshCw class={`w-3.5 h-3.5 ${isLoadingModels() ? "animate-spin" : ""}`} />
-                      새로고침
-                    </button>
+                      사용량 관리 ↗
+                    </a>
+                    <Show
+                      when={form().id}
+                      fallback={<p>먼저 프로필을 저장한 다음 ChatGPT에 로그인하세요.</p>}
+                    >
+                      <Show
+                        when={account()}
+                        fallback={
+                          <form
+                            action={authPath(form().id!) + "/login"}
+                            method="post"
+                            target="_blank"
+                            rel="noopener"
+                            onSubmit={() => {
+                              setStatus("");
+                              setAuthStatus("새 탭에서 로그인한 뒤 이 화면으로 돌아오세요.");
+                              logEvent("ChatGPT 로그인 시작");
+                            }}
+                          >
+                            <button type="submit" class="aa-button rounded px-3 py-2">
+                              Continue with ChatGPT
+                            </button>
+                          </form>
+                        }
+                      >
+                        <div class="flex items-center gap-2">
+                          <span>연결됨 · {account()}</span>
+                          <button class="aa-button rounded px-2 py-1" onClick={logout}>
+                            로그아웃
+                          </button>
+                        </div>
+                      </Show>
+                      <p>{authStatus()}</p>
+                    </Show>
+                  </section>
+                </Show>
+                <Show when={!isPlan()}>
+                  <label class="aa-muted space-y-1 text-sm md:col-span-2">
+                    <span>Base URL</span>
+                    <input
+                      class="aa-input w-full rounded px-3 py-2 font-mono text-xs"
+                      value={form().baseUrl}
+                      onInput={(e) => setForm({ baseUrl: e.currentTarget.value })}
+                    />
+                  </label>
+                </Show>
+                <Show when={!isPlan() || account()}>
+                  <div class="aa-muted space-y-1 text-sm">
+                    <div class="flex items-center justify-between gap-2">
+                      <span>Model</span>
+                      <button
+                        type="button"
+                        onClick={loadModels}
+                        disabled={isLoadingModels()}
+                        class="aa-linkish inline-flex items-center gap-1 text-xs disabled:opacity-50"
+                      >
+                        <RefreshCw
+                          class={`w-3.5 h-3.5 ${isLoadingModels() ? "animate-spin" : ""}`}
+                        />
+                        새로고침
+                      </button>
+                    </div>
+                    <Show
+                      when={!isPlan()}
+                      fallback={
+                        <select
+                          class="aa-input w-full rounded px-3 py-2"
+                          aria-label="ChatGPT 모델"
+                          value={form().model}
+                          onChange={(e) => setForm({ model: e.currentTarget.value })}
+                        >
+                          <For each={draft().models}>
+                            {(model) => <option value={model.id}>{model.name}</option>}
+                          </For>
+                        </select>
+                      }
+                    >
+                      <input
+                        list="profile-model-options"
+                        class="aa-input w-full rounded px-3 py-2 font-mono text-xs"
+                        value={form().model}
+                        onInput={(e) => setForm({ model: e.currentTarget.value })}
+                      />
+                      <datalist id="profile-model-options">
+                        <For each={draft().models}>
+                          {(model) => (
+                            <option value={model.id} title={model.description}>
+                              {model.name === model.id ? model.id : `${model.name} (${model.id})`}
+                            </option>
+                          )}
+                        </For>
+                      </datalist>
+                    </Show>
                   </div>
-                  <input
-                    list="profile-model-options"
-                    class="aa-input w-full rounded px-3 py-2 font-mono text-xs"
-                    value={form().model}
-                    onInput={(e) => setForm({ model: e.currentTarget.value })}
-                  />
-                  <datalist id="profile-model-options">
-                    <For each={draft().models}>
-                      {(model) => (
-                        <option value={model.id} title={model.description}>
-                          {model.name === model.id ? model.id : `${model.name} (${model.id})`}
-                        </option>
-                      )}
-                    </For>
-                  </datalist>
-                </div>
-                <label class="aa-muted space-y-1 text-sm">
-                  <span>API Key</span>
-                  <input
-                    type="password"
-                    class="aa-input w-full rounded px-3 py-2 font-mono text-xs"
-                    value={form().apiKey}
-                    placeholder="저장된 key 유지"
-                    onInput={(e) => setForm({ apiKey: e.currentTarget.value })}
-                  />
-                </label>
-                <label class="aa-muted space-y-1 text-sm">
-                  <span>Context tokens</span>
-                  <input
-                    type="number"
-                    min={0}
-                    step={512}
-                    class="aa-input w-full rounded px-3 py-2 font-mono text-xs"
-                    value={form().maxContextTokens ?? ""}
-                    placeholder="4096"
-                    onInput={(e) =>
-                      setForm({
-                        maxContextTokens: e.currentTarget.value
-                          ? Number(e.currentTarget.value)
-                          : undefined,
-                      })
-                    }
-                  />
-                </label>
+                </Show>
+                <Show when={!isPlan()}>
+                  <label class="aa-muted space-y-1 text-sm">
+                    <span>API Key</span>
+                    <input
+                      type="password"
+                      class="aa-input w-full rounded px-3 py-2 font-mono text-xs"
+                      value={form().apiKey}
+                      placeholder="저장된 key 유지"
+                      onInput={(e) => setForm({ apiKey: e.currentTarget.value })}
+                    />
+                  </label>
+                  <label class="aa-muted space-y-1 text-sm">
+                    <span>Context tokens</span>
+                    <input
+                      type="number"
+                      min={0}
+                      step={512}
+                      class="aa-input w-full rounded px-3 py-2 font-mono text-xs"
+                      value={form().maxContextTokens ?? ""}
+                      placeholder="4096"
+                      onInput={(e) =>
+                        setForm({
+                          maxContextTokens: e.currentTarget.value
+                            ? Number(e.currentTarget.value)
+                            : undefined,
+                        })
+                      }
+                    />
+                  </label>
+                </Show>
               </div>
 
               <label class="aa-muted inline-flex items-center gap-2 text-sm">
@@ -305,7 +472,11 @@ export const ProfileModal = (props: ProfileModalProps) => {
                     삭제
                   </button>
                 )}
-                <button onClick={test} class="aa-button rounded px-4 py-2 text-sm">
+                <button
+                  disabled={isPlan() && !account()}
+                  onClick={test}
+                  class="aa-button rounded px-4 py-2 text-sm"
+                >
                   테스트
                 </button>
                 <button
@@ -313,7 +484,7 @@ export const ProfileModal = (props: ProfileModalProps) => {
                   class="aa-button-primary flex items-center gap-2 rounded px-4 py-2 text-sm"
                 >
                   <Save class="w-4 h-4" />
-                  저장
+                  {isPlan() && !form().id ? "프로필 저장" : "저장"}
                 </button>
               </div>
             </div>

@@ -1,7 +1,8 @@
 import { getMimeType } from "hono/utils/mime";
 import { createApp } from "../src/server/app.ts";
 
-const app = createApp();
+const hostname = process.env.AA_TRANSLATOR_HOST || "127.0.0.1";
+const app = createApp({ localChatGPT: hostname === "127.0.0.1" });
 const assets = new Map(
   Bun.embeddedFiles.map((file) => [
     file.name.replaceAll("\\", "/").replace(/^(?:dist\/)?client\//, "/"),
@@ -19,7 +20,7 @@ app.get("*", (c) => {
 
 const server = Bun.serve({
   fetch: app.fetch,
-  hostname: process.env.AA_TRANSLATOR_HOST || "127.0.0.1",
+  hostname,
   port: Number(process.env.AA_TRANSLATOR_PORT || process.env.PORT || 3000),
 });
 console.log(`AA Translator Bun AOT listening on ${server.url}`);

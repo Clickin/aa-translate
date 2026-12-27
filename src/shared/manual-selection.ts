@@ -1,6 +1,7 @@
 import type { TextSegment } from "../../types";
 
-export type DragMode = "horizontal" | "vertical" | "remove";
+export const dragModes = ["horizontal", "vertical", "remove"] as const;
+export type DragMode = (typeof dragModes)[number];
 
 // Each hit is a half-open UTF-16 range in one rendered text node.
 export function selectBox(

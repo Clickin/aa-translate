@@ -1,3 +1,4 @@
+import { logEvent, logFailure } from "../services/diagnostics";
 import { createSignal, For, Show } from "solid-js";
 import { X, Book, Plus, Trash2, Save, Upload, Download } from "@lucide/solid";
 import type { JSX } from "@solidjs/web";
@@ -70,7 +71,13 @@ export const DictionaryModal = (props: DictionaryModalProps) => {
           ? { remove: change }
           : { add: await Promise.all(change.map(readLocalDictionary)) };
       props.setLocalDictionaries(await storedDictionaries(update));
+      logEvent(
+        typeof change === "string"
+          ? "hdTrans 사전 제거 완료"
+          : `hdTrans 사전 ${change.length}개 저장 완료`,
+      );
     } catch (error) {
+      logFailure("hdTrans 사전 변경", error);
       alert(
         `hdTrans 사전 변경을 저장하지 못했습니다. 기존 사전은 유지됩니다.\n${error instanceof Error ? error.message : ""}`,
       );

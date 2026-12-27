@@ -49,7 +49,7 @@ export interface DictionaryEntry {
   translated: string;
 }
 
-export type TranslationProvider = "gemini" | "openai-compatible";
+export type TranslationProvider = "gemini" | "openai-compatible" | "chatgpt";
 
 export interface TranslationProfile {
   id: string;

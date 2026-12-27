@@ -3,7 +3,8 @@ import { getMimeType } from "hono/utils/mime";
 import { getAsset, getAssetKeys } from "node:sea";
 import { createApp } from "./app.js";
 
-const app = createApp();
+const hostname = process.env.AA_TRANSLATOR_HOST || "127.0.0.1";
+const app = createApp({ localChatGPT: hostname === "127.0.0.1" });
 const assets = new Set(getAssetKeys());
 app.get("*", (c) => {
   const path = c.req.path === "/" ? "/index.html" : c.req.path;
@@ -17,7 +18,7 @@ serve(
   {
     fetch: app.fetch,
     port: Number(process.env.AA_TRANSLATOR_PORT || process.env.PORT || 3000),
-    hostname: process.env.AA_TRANSLATOR_HOST || "127.0.0.1",
+    hostname,
   },
   ({ address, port }) => console.log(`AA Translator SFX listening on http://${address}:${port}`),
 );

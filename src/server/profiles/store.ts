@@ -52,7 +52,7 @@ export class ProfileStore {
       baseUrl: input.baseUrl.trim(),
       model: input.model.trim(),
       maxContextTokens: normalizeMaxContextTokens(input.maxContextTokens),
-      apiKey: input.apiKey?.trim() || undefined,
+      apiKey: input.provider === 'chatgpt' ? undefined : input.apiKey?.trim() || undefined,
       isDefault: input.isDefault ?? profiles.length === 0,
     };
 
@@ -69,6 +69,7 @@ export class ProfileStore {
       throw new Error(`Profile not found: ${id}`);
     }
 
+    if (existing.provider !== input.provider && (existing.provider === 'chatgpt' || input.provider === 'chatgpt')) throw new Error('ChatGPT는 별도 프로필로 등록하세요.');
     const updated: StoredTranslationProfile = {
       ...existing,
       name: input.name.trim(),
@@ -76,7 +77,7 @@ export class ProfileStore {
       baseUrl: input.baseUrl.trim(),
       model: input.model.trim(),
       maxContextTokens: normalizeMaxContextTokens(input.maxContextTokens),
-      apiKey: input.apiKey?.trim() || existing.apiKey,
+      apiKey: input.provider === 'chatgpt' ? undefined : input.apiKey?.trim() || existing.apiKey,
       isDefault: input.isDefault ?? existing.isDefault,
     };
 

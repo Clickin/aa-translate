@@ -1,7 +1,8 @@
+import { logFailure } from "../services/diagnostics";
 import { createEffect, createSignal, For, Match, onSettled, Show, Switch } from "solid-js";
 import type { JSX } from "@solidjs/web";
 import type { SelectionRange, TextSegment, ViewMode } from "../types";
-import { selectBox, type DragMode } from "../src/shared/manual-selection";
+import { dragModes, selectBox, type DragMode } from "../src/shared/manual-selection";
 import SegmentationWorker from "../workers/segmentation.worker?worker";
 
 interface EditorProps {
@@ -13,6 +14,7 @@ interface EditorProps {
   segments: TextSegment[];
   onSegmentsChange: (segments: TextSegment[]) => void;
   dragMode: DragMode | null;
+  onToggleDragMode: (mode: DragMode) => void;
   busy: boolean;
 }
 
@@ -41,7 +43,37 @@ export const Editor = (props: EditorProps) => {
     if (props.segments.length > 0) props.onSegmentsChange([]);
   };
 
-  onSettled(() => () => worker?.terminate());
+  onSettled(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (
+        props.viewMode !== "smart" ||
+        props.busy ||
+        event.defaultPrevented ||
+        event.repeat ||
+        event.isComposing ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        event.shiftKey
+      )
+        return;
+      const mode = event.key === "Escape" ? props.dragMode : dragModes[Number(event.key) - 1];
+      if (!mode || (dragState && event.key !== "Escape")) return;
+      if (
+        event.target instanceof HTMLElement &&
+        (event.target.isContentEditable || event.target.matches("input, textarea, select"))
+      )
+        return;
+      if (document.querySelector(".aa-modal-overlay, dialog[open], [popover]:popover-open")) return;
+      event.preventDefault();
+      props.onToggleDragMode(mode);
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      worker?.terminate();
+    };
+  });
 
   createEffect(
     () => props.viewMode === "smart" && props.segments.length === 0 && props.content,
@@ -49,6 +81,7 @@ export const Editor = (props: EditorProps) => {
       if (!content) return;
 
       worker ??= new SegmentationWorker();
+      worker.onerror = (event) => logFailure("대사 감지 워커", event.error);
       const currentRequestId = ++requestId;
       const handleMessage = (
         e: MessageEvent<{ type: string; requestId: number; segments: TextSegment[] }>,

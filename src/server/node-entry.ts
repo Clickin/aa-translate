@@ -7,7 +7,7 @@ import { createApp } from './app.js';
 const port = Number(process.env.AA_TRANSLATOR_PORT || process.env.PORT || 3000);
 const hostname = process.env.AA_TRANSLATOR_HOST || '0.0.0.0';
 const clientDir = join(process.cwd(), 'dist', 'client');
-const app = createApp();
+const app = createApp({ localChatGPT: hostname === '127.0.0.1' });
 
 if (existsSync(clientDir)) {
   app.use('/*', serveStatic({ root: clientDir }));

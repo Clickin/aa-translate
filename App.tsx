@@ -3,6 +3,8 @@ import { FileUpload } from "./components/FileUpload";
 import type { DragMode } from "./src/shared/manual-selection";
 import { Editor } from "./components/Editor";
 import { Toolbar } from "./components/Toolbar";
+import { LogPanel } from "./components/LogPanel";
+import { entries, logOpen, setLogOpen, logEvent, logFailure } from "./services/diagnostics";
 import { SystemReport } from "./components/SystemReport";
 import { UsageStats } from "./components/UsageStats";
 import { ChangelogModal } from "./components/ChangelogModal";
@@ -68,6 +70,8 @@ function App() {
   const [fileName, setFileName] = createSignal(restored?.fileName ?? "");
   const [viewMode, setViewMode] = createSignal<ViewMode>(restored?.viewMode ?? "smart");
   const [dragMode, setDragMode] = createSignal<DragMode | null>(null);
+  const toggleDragMode = (mode: DragMode) =>
+    setDragMode((active) => (active === mode ? null : mode));
   const [selection, setSelection] = createSignal<SelectionRange | null>(null);
   const [segments, setSegments] = createSignal<TextSegment[]>(restored?.segments ?? []);
   const [draftStatus, setDraftStatus] = createSignal(restored ? "임시 저장본 복원됨" : "");
@@ -148,7 +152,7 @@ function App() {
 
   onSettled(() => {
     refreshProfiles().catch((error) => {
-      console.error(error);
+      logFailure("프로필 불러오기", error);
       setIsProfileOpen(true);
     });
   });
@@ -176,7 +180,8 @@ function App() {
 
   const [localDictionaries, setLocalDictionaries] = createSignal<LocalDictionary[]>();
   onSettled(() => {
-    storedDictionaries().then(setLocalDictionaries, () => {
+    storedDictionaries().then(setLocalDictionaries, (error) => {
+      logFailure("hdTrans 사전 복원", error);
       setLocalDictionaries([]);
       alert("이 브라우저에 저장한 hdTrans 전용 사전을 불러오지 못했습니다.");
     });
@@ -253,6 +258,24 @@ function App() {
     URL.revokeObjectURL(url);
   };
 
+  const startTranslation = (action: string) => {
+    const engine = useHdTrans()
+      ? "hdTrans"
+      : activeProfile()?.provider === "chatgpt"
+        ? "ChatGPT 구독"
+        : activeProfile()?.provider === "gemini"
+          ? "Gemini"
+          : activeProfile()
+            ? "OpenAI 호환"
+            : "AI";
+    const start = performance.now();
+    logEvent(`${engine} · ${action} 시작`);
+    return (result: string, warn = false) => {
+      const duration = ((performance.now() - start) / 1000).toFixed(1);
+      logEvent(`${engine} · ${action} ${result} · ${duration}초`, warn ? "경고" : "정보");
+    };
+  };
+
   const handleRawTranslate = async () => {
     const range = selection();
     if (!range || isTranslating()) return;
@@ -260,6 +283,7 @@ function App() {
     const originalContent = content();
     const notify = isNotificationEnabled();
 
+    const finish = startTranslation("선택 번역");
     setIsTranslating(true);
     const originalSegments = segments();
     void translationNotifier.requestPermission(notify);
@@ -286,10 +310,14 @@ function App() {
           );
 
       if (usage) updateStats(usage);
-      if (content() !== originalContent || segments() !== originalSegments) return;
+      if (content() !== originalContent || segments() !== originalSegments) {
+        finish("결과 미적용 · 원문 또는 선택 변경", true);
+        return;
+      }
       historyStack.push({ prevContent: originalContent, prevSegments: originalSegments });
       const isUnchanged = translatedText.trim() === range.text.trim();
 
+      finish(isUnchanged ? "결과가 원문과 동일" : "완료", isUnchanged);
       const before = originalContent.substring(0, range.start);
       const after = originalContent.substring(range.end);
       const newContent = before + translatedText + after;
@@ -324,7 +352,8 @@ function App() {
         },
         notify,
       );
-      alert(`번역 실패: ${error.message || "알 수 없는 오류"}`);
+      logFailure("선택 번역", error);
+      setLogOpen(true);
     } finally {
       setIsTranslating(false);
     }
@@ -349,6 +378,7 @@ function App() {
     const groups = groupSelectedJapaneseSentences(originalSegments);
     if (!groups.length || isTranslating()) return;
     const notify = isNotificationEnabled();
+    const finish = startTranslation(`일괄 번역 ${groups.length}건`);
     setIsTranslating(true);
     void translationNotifier.requestPermission(notify);
 
@@ -374,10 +404,15 @@ function App() {
 
       if (usage) updateStats(usage);
       if (originalSegments !== segments()) {
+        finish("결과 미적용 · 원문 또는 선택 변경", true);
         alert("번역 중 원문 또는 선택이 바뀌어 결과를 적용하지 않았습니다.");
         return;
       }
       const completed = applyBatch(groups, translatedTexts);
+      finish(
+        `중 ${completed}건 완료${usage ? ` · API 요청 ${usage.requestCount}회` : ""}`,
+        completed !== groups.length,
+      );
       translationNotifier.notify(
         {
           title: completed === groups.length ? "번역 완료" : "미번역 대사 확인",
@@ -393,8 +428,8 @@ function App() {
         },
         notify,
       );
-      alert(`일괄 번역 실패: ${error.message || "알 수 없는 오류"}`);
-      console.error(error);
+      logFailure("일괄 번역", error);
+      setLogOpen(true);
     } finally {
       setIsTranslating(false);
     }
@@ -441,7 +476,8 @@ function App() {
       return;
     try {
       clearDraft();
-    } catch {
+    } catch (error) {
+      logFailure("임시 저장본 삭제", error);
       alert("임시 저장본을 삭제할 수 없어 문서를 닫지 않았습니다.");
       return;
     }
@@ -486,9 +522,21 @@ function App() {
                     ? "hdTrans · 사전 로드 및 번역 중…"
                     : "hdTrans · 로컬 WASM"
                   : activeProfile()
-                    ? `${activeProfile().provider} / ${activeProfile().model}`
+                    ? activeProfile().provider === "chatgpt"
+                      ? `ChatGPT 구독 / ${activeProfile().model || "자동"}`
+                      : `${activeProfile().provider} / ${activeProfile().model}`
                     : "NO PROFILE"}
               </span>
+              <Show when={!useHdTrans() && activeProfile()?.provider === "chatgpt"}>
+                <a
+                  class="aa-linkish"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  href="https://chatgpt.com/settings/usage"
+                >
+                  사용량 관리
+                </a>
+              </Show>
               <span class="aa-rule h-2.5 w-0.5"></span>
               <button
                 onClick={() => setIsStatsOpen(true)}
@@ -514,7 +562,9 @@ function App() {
                 localStorage.setItem("aat_engine", engine);
               }}
             >
-              <option value="api">AI · API 프로필</option>
+              <option value="api">
+                {activeProfile()?.provider === "chatgpt" ? "AI · ChatGPT 구독" : "AI · API 프로필"}
+              </option>
               <option value="hdtrans">hdTrans · 기계번역</option>
             </select>
             <Show when={useHdTrans()}>
@@ -568,6 +618,21 @@ function App() {
             >
               <MessageSquareQuote class="w-3.5 h-3.5" />
               <span class="hidden sm:inline">프롬프트</span>
+            </button>
+            <button
+              onClick={() => setLogOpen(!logOpen())}
+              aria-expanded={logOpen() ? "true" : "false"}
+              class="aa-button flex items-center gap-1 rounded px-2.5 py-1.5 text-xs"
+              title="실시간 진단 로그"
+            >
+              로그
+              <Show when={entries().filter((e) => e.level === "오류").length}>
+                {(count) => (
+                  <span class="font-bold" style={{ color: "var(--aa-danger)" }}>
+                    오류 {count()}
+                  </span>
+                )}
+              </Show>
             </button>
             <button
               onClick={() => setIsReportOpen(true)}
@@ -657,6 +722,7 @@ function App() {
           )}
         </div>
       </header>
+      <LogPanel />
 
       <main class="aa-main relative flex-1 overflow-hidden">
         <Show
@@ -672,6 +738,7 @@ function App() {
             segments={segments()}
             onSegmentsChange={setSegments}
             dragMode={dragMode()}
+            onToggleDragMode={toggleDragMode}
             busy={isTranslating()}
           />
         </Show>
@@ -689,7 +756,7 @@ function App() {
         smartSelectionCount={segments().filter((s) => s.isSelected && !s.isTranslated).length}
         onSmartTranslate={handleSmartTranslate}
         dragMode={dragMode()}
-        onToggleDragMode={(mode) => setDragMode((active) => (active === mode ? null : mode))}
+        onToggleDragMode={toggleDragMode}
       />
 
       <SystemReport isOpen={isReportOpen()} onClose={() => setIsReportOpen(false)} />
@@ -741,7 +808,9 @@ function App() {
             <div class="space-y-2">
               <div>
                 <span class="aa-linkish font-semibold">선택 모드</span>
-                <p>번역하려는 텍스트를 클릭하여 선택하세요.</p>
+                <p>
+                  1 가로 · 2 세로 · 3 해제. 같은 키를 다시 누르거나 Esc로 클릭 선택으로 돌아갑니다.
+                </p>
                 <p class="mt-1">
                   가로·세로로 선택하고 [해제]를 켠 뒤 잘못 잡힌 글자만 드래그해 빼세요. 세로쓰기는
                   한 열씩 지정하세요. 반복되는 오인식은 [선택 규칙]에서 제외할 수 있습니다.

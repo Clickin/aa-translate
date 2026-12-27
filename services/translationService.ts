@@ -1,3 +1,4 @@
+import {logEvent} from "./diagnostics";
 import type {DictionaryEntry, TranslationJobResponse, TranslationJobResult} from "../types";
 import {DEFAULT_DICTIONARY, DEFAULT_SYSTEM_PROMPT} from "../src/shared/prompts";
 import {isBrowserDeployTarget} from "../src/shared/runtime";
@@ -34,7 +35,7 @@ const postJson = async <T>(url: string, body: unknown): Promise<T> => {
 
   if (!response.ok) {
     const payload = await response.json().catch(() => ({}));
-    throw new Error(payload.error || `${response.status} ${response.statusText}`);
+    throw Object.assign(new Error(payload.error || response.statusText), { status: response.status });
   }
 
   return await response.json() as T;
@@ -47,7 +48,7 @@ const getJson = async <T>(url: string): Promise<T> => {
 
   if (!response.ok) {
     const payload = await response.json().catch(() => ({}));
-    throw new Error(payload.error || `${response.status} ${response.statusText}`);
+    throw Object.assign(new Error(payload.error || response.statusText), { status: response.status });
   }
 
   return await response.json() as T;
@@ -55,6 +56,7 @@ const getJson = async <T>(url: string): Promise<T> => {
 
 const runTranslationJob = async <T>(body: unknown): Promise<T> => {
   const job = await postJson<TranslationJobResponse>("/api/translation-jobs", body);
+  logEvent("서버 번역 작업 접수 · 처리 대기 중");
   const startedAt = Date.now();
   const maxWaitMs = 30 * 60 * 1000;
 

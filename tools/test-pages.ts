@@ -37,6 +37,11 @@ try {
     return route.continue();
   });
   await page.goto(url);
+  await page.getByTitle("Provider Profile 설정").click();
+  assert.ok(await page.locator('option[value="chatgpt"]').isDisabled());
+  await page.reload();
+  const logButton = page.getByTitle("실시간 진단 로그");
+  const log = page.getByRole("log", { name: "작업 기록" });
   const engine = page.getByLabel("번역 엔진", { exact: true });
   await engine.selectOption("hdtrans");
   await page.getByTitle("번역 사전 설정").click();
@@ -66,6 +71,8 @@ try {
   await page.getByText("UserDict_example.txt · Ehnd").waitFor();
   await page.getByRole("button", { name: "설정 저장 및 닫기" }).click();
   assert.ok(!requests.some((path) => path.includes("/hdtrans/")));
+  await logButton.click();
+  await log.getByText(/앱 시작 · Pages/).waitFor();
   await page.locator("#file-upload").setInputFiles({
     name: "aa.txt",
     mimeType: "text/plain",
@@ -78,6 +85,23 @@ try {
   await page.getByText("야루오는 책을 읽습니다.", { exact: true }).first().waitFor();
   await page.getByText("학우입니다.", { exact: true }).first().waitFor();
   await page.getByText("스승님입니다.", { exact: true }).first().waitFor();
+  await log.getByText(/hdTrans · 일괄 번역 .*건 완료/).waitFor();
+  assert.doesNotMatch(await log.innerText(), /学生|先生|학우|스승님|aa\.txt/);
+  await page.getByRole("button", { name: "접기", exact: true }).click();
+  await page.evaluate(() =>
+    window.dispatchEvent(
+      new ErrorEvent("error", {
+        error: new Error("OpenAI-compatible provider failed: 429 sk-secret-private"),
+      }),
+    ),
+  );
+  await logButton.getByText("오류 1").waitFor();
+  await logButton.click();
+  await log.getByText(/HTTP 429/).waitFor();
+  assert.doesNotMatch(await log.innerText(), /sk-secret-private/);
+  await page.getByRole("button", { name: "비우기", exact: true }).click();
+  await log.getByText("아직 기록이 없습니다.").waitFor();
+  await logButton.click();
   await page.getByTitle("텍스트 편집 모드").click();
   const editor = page.locator("textarea:visible");
   await editor.fill("今日は本を読みます。");
@@ -105,6 +129,21 @@ try {
   await page.getByText("今日は本を読みます。", { exact: true }).first().waitFor();
   await page.getByTitle("모든 일본어 텍스트 선택").click();
   await page.locator(".aa-aa-selected").waitFor();
+  const activeTool = page.locator('button[aria-keyshortcuts][aria-pressed="true"]');
+  for (const key of ["1", "2", "3"]) {
+    await page.keyboard.press(key);
+    assert.equal(await activeTool.getAttribute("aria-keyshortcuts"), key);
+  }
+  await page.keyboard.press("3");
+  assert.equal(await activeTool.count(), 0);
+  await page.keyboard.press("1");
+  await page.getByTitle("번역 사전 설정").click();
+  await page.keyboard.press("2");
+  await page.getByRole("button", { name: "설정 저장 및 닫기" }).click();
+  assert.equal(await activeTool.getAttribute("aria-keyshortcuts"), "1");
+  await page.keyboard.press("Escape");
+  assert.equal(await activeTool.count(), 0);
+  assert.equal(await page.locator(".aa-aa-selected").count(), 1);
   // Reload before the debounce expires: pagehide must flush the pending selection.
   await page.reload();
   await page.locator(".aa-aa-selected").waitFor();

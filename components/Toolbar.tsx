@@ -1,7 +1,7 @@
 import { Wand2, X, Loader2, RotateCcw, ScanSearch, Type, MousePointer2, Eye } from "@lucide/solid";
 import type { SelectionRange, ViewMode } from "../types";
 
-import type { DragMode } from "../src/shared/manual-selection";
+import { dragModes, type DragMode } from "../src/shared/manual-selection";
 
 interface ToolbarProps {
   selection: SelectionRange | null;
@@ -94,7 +94,7 @@ export const Toolbar = (props: ToolbarProps) => {
           )
         ) : (
           <>
-            {(["horizontal", "vertical", "remove"] as const).map((mode) => (
+            {dragModes.map((mode, index) => (
               <button
                 onClick={() => props.onToggleDragMode(mode)}
                 class={[
@@ -104,6 +104,7 @@ export const Toolbar = (props: ToolbarProps) => {
                     : "aa-muted hover:bg-[var(--aa-surface)] hover:text-[var(--aa-text)]",
                 ]}
                 aria-pressed={props.dragMode === mode ? "true" : "false"}
+                aria-keyshortcuts={String(index + 1)}
                 title={
                   mode === "remove"
                     ? "드래그한 글자만 선택에서 빼기"
@@ -114,6 +115,12 @@ export const Toolbar = (props: ToolbarProps) => {
               >
                 <MousePointer2 class="w-4 h-4" />
                 {mode === "remove" ? "해제" : mode === "horizontal" ? "가로" : "세로"}
+                <kbd
+                  aria-hidden="true"
+                  class="hidden sm:inline rounded border px-1 text-xs opacity-70"
+                >
+                  {index + 1}
+                </kbd>
               </button>
             ))}
 

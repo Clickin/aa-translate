@@ -1,3 +1,4 @@
+import { logEvent, errorReason } from "./diagnostics";
 import { findBalancedJsonValues } from "../src/shared/provider-utils";
 
 const japanese = /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u;
@@ -58,6 +59,7 @@ export const recoverBatch = async (
       if (raw) values = batchValues(raw, indices.length);
     } catch (error) {
       if (isPermanentProviderError(error)) throw error;
+      logEvent(`일괄 요청 ${indices.length}건 실패 · ${errorReason(error)}`, "경고");
       const message = String(error);
       if (/network|failed to fetch|fetch failed|CORS|connection reset/i.test(message)) return;
       // Give a timed-out chunk one split, not a full tree of slow retries.
@@ -70,6 +72,7 @@ export const recoverBatch = async (
     }
 
     if (!values.length && indices.length > 1) {
+      logEvent(`유효한 응답 없음 · ${indices.length}건 분할 재시도`, "경고");
       const middle = Math.ceil(indices.length / 2);
       pending.push(indices.slice(0, middle), indices.slice(middle));
       return;
