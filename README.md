@@ -95,6 +95,18 @@ pnpm package:sfx
 - Host: `127.0.0.1`
 - Port: `3000`
 
+### Windows에서 Bun AOT 비교 빌드
+
+Node.js 26과 pnpm 외에 Bun 1.5.0이 필요합니다. `bun compile`은 교차 컴파일을 지원하지 않으므로 Windows x64 실행 파일은 Windows x64에서 빌드하세요. 기본 Node SEA 빌드와 별개이며 두 파일을 함께 보관할 수 있습니다.
+
+```powershell
+pnpm install --frozen-lockfile
+pnpm run package:bun-aot
+.\dist\aa-translator-bun-aot.exe
+```
+
+브라우저에서 http://127.0.0.1:3000/ 을 여세요. Node SEA와 비교하려면 실행 중인 서버를 Ctrl+C로 종료한 뒤 `pnpm run package:sfx`로 빌드하고 `.\dist\aa-translator.exe`를 실행하세요.
+
 ## Browser BYOK Mode
 
 ```bash

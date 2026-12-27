@@ -15,6 +15,7 @@
     "build:server": "tsc -p tsconfig.server.json",
     "build": "pnpm build:client && pnpm build:server",
     "package:sfx": "pnpm build:client && node tools/package-sfx.ts",
+    "package:bun-aot": "pnpm build:client && bun compile --asset=dist/client tools/bun-entry.mjs --outfile dist/aa-translator-bun-aot",
     "start:server": "node --env-file-if-exists=.env dist/server/src/server/node-entry.js",
     "preview": "vp preview",
     "preview:pages": "vp preview --mode pages --host localhost --port 4174 --outDir dist/client",

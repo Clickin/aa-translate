@@ -1,0 +1,25 @@
+import { getMimeType } from "hono/utils/mime";
+import { createApp } from "../src/server/app.ts";
+
+const app = createApp();
+const assets = new Map(
+  Bun.embeddedFiles.map((file) => [
+    file.name.replaceAll("\\", "/").replace(/^(?:dist\/)?client\//, "/"),
+    file,
+  ]),
+);
+app.get("*", (c) => {
+  const path = c.req.path === "/" ? "/index.html" : c.req.path;
+  const file = assets.get(path);
+  if (!file) return c.notFound();
+  return new Response(file, {
+    headers: { "content-type": getMimeType(path) ?? "application/octet-stream" },
+  });
+});
+
+const server = Bun.serve({
+  fetch: app.fetch,
+  hostname: process.env.AA_TRANSLATOR_HOST || "127.0.0.1",
+  port: Number(process.env.AA_TRANSLATOR_PORT || process.env.PORT || 3000),
+});
+console.log(`AA Translator Bun AOT listening on ${server.url}`);
