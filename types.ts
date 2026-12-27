@@ -27,6 +27,7 @@ export interface TextSegment {
   isContextDialogue?: boolean;
   isArrowBox?: boolean;
   isVerticalBox?: boolean;
+  verticalGroup?: string;
   isIndentedDialogue?: boolean;
   isIsolatedDialogue?: boolean;
   isSelected: boolean;

@@ -1,12 +1,12 @@
 // Web Worker for text segmentation (runs off the main UI thread)
-// All regex patterns and pure helper functions are duplicated here
-// because Web Workers run in a separate context with no shared memory.
+import { detectVertical } from '../src/shared/vertical';
 
 // --- Pre-compiled regex patterns ---
 const RE_JAPANESE_CHAR = /[\u3040-\u309f\u30a0-\u30ff\uff66-\uff9f\u4e00-\u9faf\u3400-\u4dbf\uff01-\uff5e]/;
 const RE_JAPANESE_CHARS_G = /[\u3040-\u309f\u30a0-\u30ff\uff66-\uff9f\u4e00-\u9faf\u3400-\u4dbf\uff01-\uff5e]/g;
 const RE_STRICT_JAPANESE = /^(?![\s\S]*[|│┃｜\/／\\＼_＿￣─━\-−≦≧=＝<＜>＞:：;；´｀¨'"`+＋*＊\^{}\[\]｛｝［］丶ヽヾ〆丿乂爻巛川〒A-Za-zＡ-Ｚａ-ｚ!?∫∬~从亻Ⅰ-ⅿ()（）《》〈〉''""\u2500-\u257F\u2580-\u259F\u25A0-\u25FF\u2200-\u22FF\u2190-\u21FF\u2010-\u2015\u0370-\u03FF\u0400-\u04FF\.\,])(?![\s\S]*(?:[二三七彡ニメ八人入ヌノト一へヘ大イムくミシツテ了心ハフソィッェァォュョエ工乀乁口ロ日目回凵凹凸匚コ丁十小山マヒリルレワしー―つっぅ冖宀冂广廴廾彐彳忄扌氵犭纟艹辶阝丈乃亅卜匕个丫儿厂厶ヲ\uff66-\uff9f][\s\.\,・]*){5,})(?=(?:[\s\S]*[ぁ-ん]){3,}|(?:[\s\S]*[ァ-ン\uff66-\uff9f]){3,}|(?:[\s\S]*[一-龯]){3,}|(?=[\s\S]*[！？。「」『』【】…、，])(?:[\s\S]*[ぁ-んァ-ン一-龯]){2,}|(?=[\s\S]*ー)(?:[\s\S]*[ぁ-ん]){2,}|(?=[\s\S]*ー)(?:[\s\S]*[ァ-ン\uff66-\uff9f]){2,}|(?=[\s\S]*[ぁ-ん])(?=[\s\S]*[一-龯])(?:[\s\S]*[ぁ-ん一-龯]){3,}).+$/;
-const RE_GAP = /([\s\u3000\u00A0\u2000-\u200B]*(?:[|│┃｜＞＜\u2500-\u257F／＼\[\]｛｝［］★◆:.]+|[\s\u3000\u00A0\u2000-\u200B]{2,})[\s\u3000\u00A0\u2000-\u200B]*)/;
+// Preserve dotted pauses, Latin abbreviations and numeric fractions inside dialogue.
+const RE_GAP = /([\s\u3000\u00A0\u2000-\u200B]*(?:(?:[|│┃｜＞＜\u2500-\u257F＼\[\]｛｝［］★◆:]|(?<![0-9０-９])／|／(?![0-9０-９])|(?<![.A-Za-z])\.(?!\.))+|(?<=[∧∨乂ﾆミノ])　(?=[ぁ-んァ-ヶ一-龯])|[\s\u3000\u00A0\u2000-\u200B]{2,})[\s\u3000\u00A0\u2000-\u200B]*)/;
 const RE_SEPARATOR = /^[\s\u3000\u00A0\u2000-\u200B]*(?:[|│┃｜＞＜\u2500-\u257F／＼\[\]｛｝［］★◆:.]+|[\s\u3000\u00A0\u2000-\u200B]{2,})[\s\u3000\u00A0\u2000-\u200B]*$/;
 const RE_WHITESPACE_GAP = /^[\s\u3000\u00A0\u2000-\u200B]{2,}$/;
 const RE_BAR_END = /[|│┃｜＞＜／＼\[\]｛｝［］\u2500-\u257F★◆■□●○◎◇△▽▲▼＋＊*#+\-_=f,x':.]$/;
@@ -35,7 +35,14 @@ const RE_AA_CHARS = /[二三七彡ニメ八人入ヌノト一へヘ大イムく�
 const RE_NON_JP_G = /[^\u3040-\u309f\u30a0-\u30ff\uff66-\uff9f\u4e00-\u9faf\u3400-\u4dbf\uff01-\uff5e]/g;
 const RE_SYMBOLS_G = /[^\u3040-\u309f\u30a0-\u30ff\uff66-\uff9f\u4e00-\u9faf\u3400-\u4dbf\uff01-\uff5e\s]/g;
 const RE_HALFWIDTH_PUNCT = /[\uff61-\uff65]/;
-const RE_THREAD_NAME = /^\s*\d+\s*[:：].*?(?:◆|ID[:：]\w|\d{4}[\/\-]\d{1,2}[\/\-]\d{1,2})/;
+const RE_THREAD_NAME = /^\s*[0-9０-９]+\s*(?:(?:[:：]\s*)?名前\s*[:：]|[:：].*?(?:◆|ID[:：]\w|\d{4}[\/\-]\d{1,2}[\/\-]\d{1,2}))/;
+const RE_REPLY_PREFIX = /^\s*(?:>>|＞＞)[0-9０-９]+\s*/;
+const RE_STROKE_FRAGMENT = /^(?=.*[ﾄﾊﾐﾉﾚﾘﾒミノ彡乂从A-Za-zＡ-Ｚａ-ｚ])[ﾆﾄﾑﾊﾐﾉﾚﾘﾒミノ彡三乂从人八入A-Za-zＡ-Ｚａ-ｚ:：]+$/;
+const RE_SHORT_NUMBER = /^[ﾆﾊﾐノミ乂∧\/＿=\s]*([0-9０-９]+(?:[、・][0-9０-９]+)*[ぁ-ん][！？!?。…]*)[ﾆﾊﾐノミ乂∧\/＿=\s]*$/;
+const RE_SHORT_DIALOGUE = /^(?:[ぁ-ん][！？!?]+|[一-龯]{2,4}|【[ぁ-んァ-ヶ一-龯ー]+[！？]?】)$/;
+const RE_KANA_CRY = /^([ぁ-ん])(?:っ|\1|ー{2,})[♪♥！!?？]*$/;
+const RE_HALF_EFFECT = /^(?:(?=[ｦ-ﾟ]*[ｧ-ｯﾞﾟ])[ｦ-ﾟ]{3,}|([ｦ-ﾝ]{2,3})\1)[♪♥！!?？]*$/;
+const RE_PROSE = /^[ぁ-んァ-ヶ一-龯々ｦ-ﾟーA-Za-zＡ-Ｚａ-ｚ0-9０-９、。・…．.！？!?「」『』【】（）♪♥＆&\-\s]+$/;
 // Box border chars: horiz ─━ (U+2500-01), vert │┃ (U+2502-03), dashed (U+2504-05,2508-09), corners/intersections (U+250C-254D), double (U+2550,2552-2573), ASCII/fullwidth pipes (|｜)
 const RE_BOX_HORIZONTAL_BORDER = /^[\s\u200B￣＿\u2500-\u2503\u2504\u2505\u2508\u2509\u250C-\u254D\u2550\u2552-\u2573\-|｜]*$/;
 const RE_BOX_BORDER_ANY = /^[\s\u200B\u3000\u00A0\u2000-\u200B￣＿\-\u2500-\u257F｜|＞＜／＼人从⌒YWV^‐―＝≡   \[\]｛｝［］★◆■□●○◎◇△▽▲▼＋＊*#+\-_=f,x'´｀ヽヾ乂ノﾚﾉ:.]*$/;
@@ -212,6 +219,13 @@ const hasSafeVerticalContext = (lines: string[], lineIdx: number, colStart: numb
 const hasJapaneseChar = (text: string) => RE_JAPANESE_CHAR.test(text);
 const isStrictJapaneseText = (text: string) => RE_STRICT_JAPANESE.test(text);
 
+const hasDialogueSpelling = (text: string): boolean => {
+  if (!RE_PROSE.test(text)) return false;
+  return /[ぁ-んァ-ヶ一-龯]{2}[.．・]{3,}$/.test(text) ||
+         /^[一-龯]+-[ｦ-ﾟ]{2,}-$/.test(text) ||
+         (/[A-Za-zＡ-Ｚａ-ｚ]|[ｦ-ﾟ]{2,}/.test(text) && /[ぁ-んァ-ヶ一-龯][ぁ-んァ-ヶ一-龯ー]+/.test(text));
+};
+
 export const isStructuralAaFragmentText = (text: string): boolean => {
   const normalized = text.replace(/[\s\u3000\u00A0\u2000-\u200B]+/g, '');
   if (!normalized) {
@@ -222,7 +236,7 @@ export const isStructuralAaFragmentText = (text: string): boolean => {
     return false;
   }
 
-  if (RE_REPEATED_STRUCTURAL_TEXT.test(normalized)) {
+  if (RE_REPEATED_STRUCTURAL_TEXT.test(normalized) || RE_STROKE_FRAGMENT.test(normalized)) {
     return true;
   }
 
@@ -230,6 +244,9 @@ export const isStructuralAaFragmentText = (text: string): boolean => {
   if (scriptChars.length === 0) {
     return false;
   }
+
+  // A Latin word in prose is not a run of ASCII drawing strokes.
+  if (/[A-Za-z]/.test(normalized) && hasDialogueSpelling(normalized)) return false;
 
   const strokeChars = normalized.match(RE_AA_STROKE_CHARS_G) || [];
   const hasStrokeDominatedShape = normalized.length >= 4 && strokeChars.length / normalized.length >= 0.45;
@@ -241,7 +258,7 @@ export const isStructuralAaFragmentText = (text: string): boolean => {
 
   const structuralChars = normalized.match(RE_AA_STRUCTURAL_CHARS_G) || [];
   return (
-    (normalized.length <= 4 && structuralChars.length >= normalized.length - 1) ||
+    (normalized.length >= 2 && normalized.length <= 4 && structuralChars.length >= normalized.length - 1) ||
     (normalized.length >= 4 && structuralChars.length / normalized.length >= 0.7)
   );
 };
@@ -265,12 +282,21 @@ export const isNaturalJapaneseAutoSelectText = (text: string): boolean => {
     return false;
   }
 
-  if (RE_CASUAL_SENTENCE_END.test(normalized)) {
+  if (RE_CASUAL_SENTENCE_END.test(normalized) || hasDialogueSpelling(normalized)) {
     return true;
   }
 
   return scriptChars.length >= 5 && RE_JP_GRAMMAR_CUE.test(normalized);
 };
+
+// A false positive can replace part of the drawing. Keep ambiguous pieces clickable only.
+function needsManualSelection(text: string, allStrokes: boolean): boolean {
+  if (/[=＝]{2,}/u.test(text)) return true;
+  if (text.length <= 8 && (/[乂弋爻圭厶笊气从]/u.test(text) || /([一-龯ァ-ヶ])\1{2,}/u.test(text))) return true;
+  if (/^[人八入一二三ノミﾊﾐﾍﾆｲﾄｨｰ \-]+$/u.test(text)) return true;
+  if (allStrokes && /^[ァ-ヶ一-龯]{2,3}$/u.test(text)) return true;
+  return /^(?:[ｦ-ﾟ]{1,2}|[ｦ-ﾟ]{12,}|[ｧ-ｮ][ｦ-ﾟ]+)[!！?？]*$/u.test(text);
+}
 
 const RE_AA_EFFECTS = /．・｀ｰ"|｀ｰ"/;
 
@@ -358,10 +384,12 @@ export const isSmartSelectCandidate = (segment: {
 export function segmentContentForTest(content: string): WorkerTextSegment[] {
   const lines = content.split('\n');
   const newSegments: WorkerTextSegment[] = [];
+  let inThreadBody = false;
 
   lines.forEach((line, lineIdx) => {
-    // --- Fast path: skip per-part processing for lines with no Japanese and no auto-select keywords ---
-    if (!hasJapaneseChar(line) && !RE_AUTO_SELECTED.test(line)) {
+    const isThreadNameLine = RE_THREAD_NAME.test(line);
+    if (isThreadNameLine) inThreadBody = true;
+    if (isThreadNameLine || (!hasJapaneseChar(line) && !RE_AUTO_SELECTED.test(line))) {
       if (line.length > 0) {
         newSegments.push({
           id: `seg-${lineIdx}-0`,
@@ -383,9 +411,17 @@ export function segmentContentForTest(content: string): WorkerTextSegment[] {
       return;
     }
 
-    const isThreadNameLine = RE_THREAD_NAME.test(line);
-
-    const parts = line.split(RE_GAP);
+    const reply = line.match(RE_REPLY_PREFIX)?.[0] ?? '';
+    const body = line.slice(reply.length);
+    const threadText = inThreadBody || reply ? body.trim() : null;
+    const parts = body.split(RE_GAP);
+    if (body.includes('>>')) {
+      for (let i = parts.length - 1; i >= 0; i--) {
+        const anchor = parts[i].match(RE_REPLY_PREFIX)?.[0];
+        if (anchor) parts.splice(i, 1, anchor, parts[i].slice(anchor.length));
+      }
+    }
+    if (reply) parts.unshift(reply);
     let currentOffset = 0;
 
     parts.forEach((part, partIdx) => {
@@ -532,7 +568,7 @@ export function segmentContentForTest(content: string): WorkerTextSegment[] {
 
       // Relaxed path first (isAllSidesBlank already computed) to short-circuit the expensive strict regex
       // When all 4 sides are blank (isAllSidesBlankQualified), skip isDrawing: truly isolated text is likely a sound effect / annotation
-      const isStrict = !isThreadNameLine && !isNeverSelectable && isJp && hasEnoughDistinctJpChars && (!isTouchingBar || hasNoAAChars) && (
+      const isStrict = !isNeverSelectable && isJp && hasEnoughDistinctJpChars && (!isTouchingBar || hasNoAAChars) && (
         isAllSidesBlankQualified || (getSafeVertCtx() && !getIsDrawing() && isStrictJapaneseText(part) && (isAboveThreadName || getVertIsolated()))
       );
 
@@ -561,7 +597,7 @@ export function segmentContentForTest(content: string): WorkerTextSegment[] {
       // Guard: segments composed entirely of fullwidth structural/border chars (＿ ＝) are never dialogue
       const isAllStructuralBorder = jpCharsMatch.length > 0 && jpCharsMatch.every(c => /[＿＝]/.test(c));
 
-      const isBoxedDialogue = !isThreadNameLine && !isNeverSelectable && isInsideBox && isJp && !hasExcessiveSymbols && !isAllStructuralBorder && getSafeVertCtx() && isStrictJapaneseText(part) && (
+      const isBoxedDialogue = !isNeverSelectable && isInsideBox && isJp && !hasExcessiveSymbols && !isAllStructuralBorder && getSafeVertCtx() && isStrictJapaneseText(part) && (
         (getCleanBoxCtx() && !isLeftBorderOnlySingleAA && !isShortDrawingAA) || 
         (!getIsDrawing() && (
           isLongJp || 
@@ -571,14 +607,12 @@ export function segmentContentForTest(content: string): WorkerTextSegment[] {
         ))
       );
 
-      const isNaturalJapaneseAutoSelected = !isThreadNameLine &&
-                                            !isNeverSelectable &&
+      const isNaturalJapaneseAutoSelected = !isNeverSelectable &&
                                             isJp &&
                                             !isTouchingBar &&
                                             !hasExcessiveSymbols &&
                                             isNaturalJapaneseAutoSelectText(part) &&
                                             (RE_SPEAKER_LABEL.test(part.trim()) || !getIsDrawing());
-      const isAutoSelected = RE_AUTO_SELECTED.test(part) || isNaturalJapaneseAutoSelected;
 
       const hasSomeNonAAChars = jpCharsMatch.some(c => !RE_AA_CHARS.test(c));
       const hasHwDakuten = RE_HW_DAKUTEN.test(part);
@@ -659,7 +693,7 @@ export function segmentContentForTest(content: string): WorkerTextSegment[] {
                                  RE_STRICT_BLANK.test(rightContent) &&
                                  (getVertIsolated() || (getDisplayWidth(trailingSpaces) >= 4 && isVerticallyIsolatedAt(lines, lineIdx, currentOffset, currentOffset + part.length, 4)));
 
-      const isContextDlg = !isThreadNameLine && !isNeverSelectable && !isStrict && !isBoxedDialogue && isJp && !getIsDrawing()
+      const isContextDlg = !isNeverSelectable && !isStrict && !isBoxedDialogue && isJp && !getIsDrawing()
         && !isTouchingBar
         && (hasNoAAChars || (hasSomeNonAAChars && uniqueJpChars.size >= 2) || hasHwDakuten)
         // Horizontal check: at edge of line OR near vertical box context (lenient, one side enough)
@@ -672,34 +706,43 @@ export function segmentContentForTest(content: string): WorkerTextSegment[] {
         // Reject if surrounded by drawings on both sides
         && !(lineIdx > 0 && lineIdx < lines.length - 1 && isDrawing(lines[lineIdx - 1]) && isDrawing(lines[lineIdx + 1]));
 
-      const isSmartCandidate =
-        !isNeverSelectable &&
-        (isStrict ||
-          isAutoSelected ||
-          isBoxedDialogue ||
-          isContextDlg ||
-          isArrowBox ||
-          isVerticalBox ||
-          isIndentedDialogue ||
-          isIsolatedDialogue);
+      const text = part.trim();
+      const shortNumber = text.match(RE_SHORT_NUMBER)?.[1];
+      const isShortDialogue = RE_SHORT_DIALOGUE.test(text);
+      const isOpenEnd = (isShortDialogue || shortNumber === text) && RE_STRICT_BLANK.test(rightContent) &&
+                        (RE_STRICT_BLANK.test(leftContent) || getDisplayWidth(trailingSpaces) >= 4) &&
+                        (lines.length === 1 || getStrictlyIsolated());
+      const isDialogueBox = isInsideBox && leftBorderIsBoxPipe && rightBorderIsBoxPipe;
+      const isBodyText = text === threadText && RE_PROSE.test(text) && !getIsDrawing();
+      const isAutoSelected = RE_AUTO_SELECTED.test(part) || isNaturalJapaneseAutoSelected || isBodyText ||
+                             RE_KANA_CRY.test(text) || RE_HALF_EFFECT.test(text) ||
+                             (hasDialogueSpelling(text) && (isDialogueBox || !isTouchingBar)) ||
+                             isOpenEnd || (isShortDialogue && isDialogueBox && getSafeVertCtx());
 
-      const isManuallySelectableJapanese = !isThreadNameLine && !isNeverSelectable && isJp;
-
-      const isJapanese = isSmartCandidate || isManuallySelectableJapanese;
+      // Select-all reads the individual flags, so hard exclusions must suppress every path.
+      const isJapanese = isJp && !isNeverSelectable;
+      const ambiguousLabel = !isDialogueBox && /^[一-龯]{3,4}$/.test(text);
+      const crowdedEffect = RE_HALF_EFFECT.test(text) && text.length <= 3 && !isDialogueBox &&
+                            !RE_STRICT_BLANK.test(leftContent) && RE_STRICT_BLANK.test(rightContent) &&
+                            !getStrictlyIsolated();
+      const allowAutoSelection = isJapanese && (!shortNumber || isOpenEnd) && !crowdedEffect && !ambiguousLabel &&
+                                 !needsManualSelection(text, isAllAAOnly);
 
       newSegments.push({
         id: `seg-${lineIdx}-${currentOffset}`,
         text: part,
         original: part,
         isJapanese,
-        isStrictJapanese: isStrict,
-        isAutoSelected: isAutoSelected,
-        isBoxedDialogue: isBoxedDialogue,
-        isContextDialogue: isContextDlg,
-        isArrowBox: isArrowBox,
-        isVerticalBox: isVerticalBox,
-        isIndentedDialogue: isIndentedDialogue,
-        isIsolatedDialogue: isIsolatedDialogue,
+        ...(allowAutoSelection && {
+          isStrictJapanese: isStrict,
+          isAutoSelected,
+          isBoxedDialogue,
+          isContextDialogue: isContextDlg,
+          isArrowBox,
+          isVerticalBox,
+          isIndentedDialogue,
+          isIsolatedDialogue
+        }),
         isSelected: false,
         isTranslated: false
       });
@@ -740,7 +783,7 @@ export function segmentContentForTest(content: string): WorkerTextSegment[] {
 }
 
 function segmentContent(content: string, requestId: number): void {
-  self.postMessage({ type: 'result', requestId, segments: segmentContentForTest(content) });
+  self.postMessage({ type: 'result', requestId, segments: detectVertical(segmentContentForTest(content)) });
 }
 
 // --- Message handler ---

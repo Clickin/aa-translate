@@ -179,3 +179,138 @@ test("aa-embedded Japanese fragments remain manually selectable but not auto-sel
     assert.equal(isSmartSelectCandidate(segment), false, text);
   }
 });
+
+test("ambiguous drawing fragments stay manual even in whitespace or a forum post", () => {
+  for (const text of [
+    "、,ｨ==ﾐ",
+    "乂弋こｿ",
+    "ﾏﾆ!",
+    "人-ﾊﾊ-",
+    "ｨﾊﾐ",
+    "ノイ",
+    "人ハ",
+    "ヌフ",
+    "森森森杉",
+    "斗ぅ笊气",
+  ]) {
+    for (const source of [
+      `\n　　　${text}\n`,
+      `32 名前：名無しさん 投稿日：2026/01/01 ID:abc\n${text}`,
+    ]) {
+      const segments = segmentContentForTest(source);
+      assert.ok(
+        segments.some((s) => s.text === text && s.isJapanese),
+        text,
+      );
+      assert.deepEqual(smartTexts(source), [], text);
+    }
+  }
+});
+
+test("a short effect surrounded by drawing at the line end needs manual confirmation", () => {
+  const source = "ﾆﾆﾆﾆﾆﾆﾆﾆﾆﾆ\nﾆﾆﾆﾆ　　ｶﾁｬ\nﾆﾆﾆﾆﾆﾆﾆﾆﾆﾆ";
+  assert.deepEqual(smartTexts(source), []);
+  assert.ok(segmentContentForTest(source).some((s) => s.text === "ｶﾁｬ" && s.isJapanese));
+});
+
+test("selection leaves indented reply anchors outside the translated phrase", () => {
+  assert.deepEqual(smartTexts("ﾆﾆﾆﾆ　　　>>42　今日はいい天気ですね。"), [
+    "今日はいい天気ですね。",
+  ]);
+});
+
+function smartTexts(content: string) {
+  const segments = segmentContentForTest(content);
+  assert.equal(segments.map((segment) => segment.original).join(""), content);
+  return segments.filter(isSmartSelectCandidate).map((segment) => segment.text);
+}
+
+test("short numeric dialogue needs open space, including commas between numbers", () => {
+  for (const text of ["１０、１０ね", "10・10ね", "２０００だ"]) {
+    assert.deepEqual(smartTexts(text), [text]);
+    assert.deepEqual(smartTexts(`\nﾆﾆﾆﾆ    ${text}\n`), [text]);
+    assert.deepEqual(smartTexts(`\nﾆﾆﾆﾆ│${text}\n`), []);
+    assert.deepEqual(smartTexts(`\nﾆﾆﾆﾆ${text}\n`), []);
+    assert.deepEqual(smartTexts(`\n${text}ﾆﾆﾆﾆ\n`), []);
+    assert.deepEqual(smartTexts(`\nﾆﾆﾆﾆ  ${text}\n`), []);
+    assert.deepEqual(smartTexts(`ﾆﾆﾆﾆﾆﾆﾆﾆﾆﾆ\n${text}\nﾆﾆﾆﾆﾆﾆﾆﾆﾆﾆ`), []);
+  }
+});
+
+test("mixed words, readings and dotted ellipses stay intact next to art and in boxes", () => {
+  for (const text of [
+    "Ｓ級の魔物か",
+    "BETAの大群",
+    "Excelで計算する",
+    "Excel入門",
+    "No.1ヒーロー",
+    "D&Dのゴブリンには…",
+    "なんか．．．",
+    "そうだな...",
+    "まさか・・・",
+    "序章-ﾌﾟﾛﾛｰｸﾞ-",
+    "運命-ｻﾀﾞﾒ-",
+    "ﾌﾟﾛﾛｰｸﾞが強烈だ",
+  ]) {
+    assert.deepEqual(smartTexts(`ﾆﾆﾆﾆ\nﾆﾆﾆﾆ    ${text}\nﾆﾆﾆﾆ`), [text]);
+    assert.deepEqual(smartTexts(`┌──────────┐\n│${text}│.\n└──────────┘`), [text]);
+  }
+});
+
+test("short dialogue next to art uses four display columns of space", () => {
+  for (const text of ["え？", "陛下", "ｶﾁｬ", "ﾑﾆﾑﾆ♥", "２０００だ", "おーーー", "【間桐雁夜？】"]) {
+    assert.deepEqual(smartTexts(`ﾆﾆﾆﾆ\nﾆﾆﾆﾆ　　${text}\nﾆﾆﾆﾆ`), [text]);
+  }
+  assert.deepEqual(smartTexts("┌────┐\n│え？│.\n└────┘"), ["え？"]);
+});
+
+test("distinct halfwidth effects and kana cries survive dense AA but not fill patterns", () => {
+  for (const text of ["ｼﾞｬﾗｯ", "ｸｽｸｽ", "ﾑﾆﾑﾆ", "おーーー♪", "ぐっ", "うう"]) {
+    assert.deepEqual(smartTexts(`ﾆﾆﾆﾆﾆﾆﾆﾆﾆﾆ\nﾆﾆﾆ　　${text}　　ﾆﾆﾆ\nﾆﾆﾆﾆﾆﾆﾆﾆﾆﾆ`), [text]);
+  }
+});
+
+test("right-edge dialogue excludes drawing strokes and keeps numeric slashes", () => {
+  assert.deepEqual(smartTexts("|ﾆﾆ / ∧　八、戦闘の経験値は…"), ["八、戦闘の経験値は…"]);
+  assert.deepEqual(smartTexts("ノ三ミ　　　　　金を集めたが"), ["金を集めたが"]);
+  assert.deepEqual(smartTexts("ﾆﾆﾆﾆ    ていうか16／16でも…"), ["ていうか16／16でも…"]);
+});
+
+test("post headers are inert, while body reactions and numbered replies are selected", () => {
+  const header = "760 名前：普通の名無しさん[sage] 投稿日：2016/06/14(火) 12:34:56 ID:abc";
+  const fullWidth = "７６３：名前：名無しさん 投稿日：2016/06/14(火) ID:abc";
+  for (const line of [header, fullWidth, "763：名無しさん ◆abc 2016/06/14(火)"]) {
+    assert.ok(segmentContentForTest(line).every((segment) => !segment.isJapanese));
+  }
+  assert.deepEqual(
+    smartTexts(`${header}\nシュールｗ\n乙\n草\n${fullWidth}\n>>2564 なるほど\n>>2565乙`),
+    ["シュールｗ", "乙", "草", "なるほど", "乙"],
+  );
+  assert.deepEqual(smartTexts(">>2564　そうだね！"), ["そうだね！"]);
+});
+
+test("art fragments and Latin-only text are not dialogue, even in a box or forum body", () => {
+  for (const text of [
+    "ﾊHHﾊ从",
+    "ﾊﾘﾊﾘ",
+    "ﾐﾒﾐﾒ",
+    "Ｎ人",
+    "BETA",
+    "OK！",
+    "乂ﾐ:::::乂ﾊ",
+    "ミ　ミ",
+    "ノ　ノ",
+    "ﾄ ﾑ",
+    "ﾆﾆﾆﾆ",
+    ": : :",
+    "ノ三ミ",
+  ]) {
+    assert.deepEqual(smartTexts(`\n${text}\n`), [], text);
+    assert.deepEqual(smartTexts(`┌────┐\n│${text}│.\n└────┘`), [], text);
+    assert.deepEqual(
+      smartTexts(`760 名前：名無しさん 投稿日：2016/06/14(火) ID:abc\n${text}`),
+      [],
+      text,
+    );
+  }
+});
