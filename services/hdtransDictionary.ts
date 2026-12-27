@@ -4,6 +4,36 @@ export interface LocalDictionary {
   text: string;
 }
 
+// Read and update the ordered list in one transaction so another tab's edits aren't lost.
+export function storedDictionaries(
+  change?: { add: LocalDictionary[] } | { remove: string },
+): Promise<LocalDictionary[]> {
+  return new Promise((resolve, reject) => {
+    const open = indexedDB.open("aa-translator.hdtrans", 1);
+    open.onupgradeneeded = () => open.result.createObjectStore("dictionaries");
+    open.onerror = () => reject(open.error);
+    open.onsuccess = () => {
+      const db = open.result;
+      const tx = db.transaction("dictionaries", change ? "readwrite" : "readonly");
+      db.close();
+      const store = tx.objectStore("dictionaries");
+      const request = store.get("files");
+      let dictionaries: LocalDictionary[];
+      request.onsuccess = () => {
+        dictionaries = request.result ?? [];
+        if (!change) return;
+        const byName = new Map(dictionaries.map((dict) => [dict.name, dict]));
+        if ("remove" in change) byName.delete(change.remove);
+        else for (const dict of change.add) byName.set(dict.name, dict);
+        dictionaries = [...byName.values()];
+        store.put(dictionaries, "files");
+      };
+      tx.oncomplete = () => resolve(dictionaries);
+      tx.onabort = () => reject(tx.error);
+    };
+  });
+}
+
 export async function readLocalDictionary(file: File): Promise<LocalDictionary> {
   if (!/\.(txt|tsv)$/i.test(file.name) || /^(PreFilter|PostFilter|SkipLayer)/i.test(file.name)) {
     throw new Error(`${file.name}: hdTrans TXT·TSV 또는 Ehnd UserDict 사전을 선택하세요.`);

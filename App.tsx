@@ -55,7 +55,7 @@ import {
   Moon,
   Sun,
 } from "@lucide/solid";
-import type { LocalDictionary } from "./services/hdtransDictionary";
+import { storedDictionaries, type LocalDictionary } from "./services/hdtransDictionary";
 import { translateLocal } from "./services/hdtrans";
 import { clearDraft, loadDraft, saveDraft } from "./services/draft";
 import { translationNotifier } from "./services/notificationService";
@@ -174,7 +174,13 @@ function App() {
     savedDictionary ? JSON.parse(savedDictionary) : [],
   );
 
-  const [localDictionaries, setLocalDictionaries] = createSignal<LocalDictionary[]>([]);
+  const [localDictionaries, setLocalDictionaries] = createSignal<LocalDictionary[]>();
+  onSettled(() => {
+    storedDictionaries().then(setLocalDictionaries, () => {
+      setLocalDictionaries([]);
+      alert("이 브라우저에 저장한 hdTrans 전용 사전을 불러오지 못했습니다.");
+    });
+  });
   const [useDefaultDictionary, setUseDefaultDictionary] = createSignal(true);
 
   // Persist Dictionary
@@ -673,7 +679,7 @@ function App() {
 
       <Toolbar
         selection={selection()}
-        isTranslating={isTranslating()}
+        isTranslating={isTranslating() || (useHdTrans() && !localDictionaries())}
         onTranslate={handleRawTranslate}
         onClearSelection={() => setSelection(null)}
         lastTranslation={lastTranslated()}

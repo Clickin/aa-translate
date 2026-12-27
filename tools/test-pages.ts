@@ -44,7 +44,7 @@ try {
     {
       name: "words.tsv",
       mimeType: "text/plain",
-      buffer: Buffer.from("学生\t학우\tn\tprio=2 force\n"),
+      buffer: Buffer.from("学生\t학생\tn\tprio=2 force\n"),
     },
     {
       name: "UserDict_example.txt",
@@ -52,6 +52,17 @@ try {
       buffer: Buffer.from("\uFEFF先生\t스승님\t1\tVHn\r\n", "utf16le"),
     },
   ]);
+  await page.getByText("UserDict_example.txt · Ehnd").waitFor();
+  await page.getByLabel("hdTrans 사전 추가").setInputFiles({
+    name: "words.tsv",
+    mimeType: "text/plain",
+    buffer: Buffer.from("学生\t학우\tn\tprio=2 force\n"),
+  });
+  await page.getByText("사전 저장 중…").waitFor({ state: "hidden" });
+  await page.getByRole("button", { name: "설정 저장 및 닫기" }).click();
+  await page.reload();
+  await page.getByTitle("번역 사전 설정").click();
+  await page.getByText("words.tsv · hdTrans").waitFor({ timeout: 5000 });
   await page.getByText("UserDict_example.txt · Ehnd").waitFor();
   await page.getByRole("button", { name: "설정 저장 및 닫기" }).click();
   assert.ok(!requests.some((path) => path.includes("/hdtrans/")));
@@ -102,6 +113,13 @@ try {
   await page.locator("#file-upload").waitFor({ state: "attached" });
   await page.reload();
   await page.locator("#file-upload").waitFor({ state: "attached" });
+  await page.getByTitle("번역 사전 설정").click();
+  await page.getByRole("button", { name: "words.tsv 제거" }).click();
+  await page.getByText("words.tsv · hdTrans").waitFor({ state: "detached" });
+  await page.reload();
+  await page.getByTitle("번역 사전 설정").click();
+  await page.getByText("UserDict_example.txt · Ehnd").waitFor();
+  assert.equal(await page.getByText("words.tsv · hdTrans").count(), 0);
   assert.deepEqual(errors, []);
   console.log(
     "Pages: hdTrans WASM, dictionaries, worker reuse, draft autosave, restore and discard passed",

@@ -2,14 +2,18 @@ import { createSignal, For, Show } from "solid-js";
 import { X, Book, Plus, Trash2, Save, Upload, Download } from "@lucide/solid";
 import type { JSX } from "@solidjs/web";
 import type { DictionaryEntry } from "../types";
-import { readLocalDictionary, type LocalDictionary } from "../services/hdtransDictionary";
+import {
+  readLocalDictionary,
+  storedDictionaries,
+  type LocalDictionary,
+} from "../services/hdtransDictionary";
 import { DEFAULT_DICTIONARY } from "../services/translationService";
 
 interface DictionaryModalProps {
   isOpen: boolean;
   onClose: () => void;
   customDictionary: DictionaryEntry[];
-  localDictionaries: LocalDictionary[];
+  localDictionaries: LocalDictionary[] | undefined;
   setLocalDictionaries: (dictionaries: LocalDictionary[]) => void;
   setCustomDictionary: (dict: DictionaryEntry[]) => void;
   useDefaultDictionary: boolean;
@@ -57,17 +61,21 @@ export const DictionaryModal = (props: DictionaryModalProps) => {
     URL.revokeObjectURL(url);
   };
 
-  const importLocal: JSX.ChangeEventHandler<HTMLInputElement, Event> = async (event) => {
-    const input = event.currentTarget;
-    const files = Array.from(input.files ?? []);
-    input.value = "";
+  const [saving, setSaving] = createSignal(false);
+  const updateLocal = async (change: File[] | string) => {
+    setSaving(true);
     try {
-      const loaded = await Promise.all(files.map(readLocalDictionary));
-      const byName = new Map(props.localDictionaries.map((dict) => [dict.name, dict]));
-      for (const dict of loaded) byName.set(dict.name, dict);
-      props.setLocalDictionaries([...byName.values()]);
+      const update =
+        typeof change === "string"
+          ? { remove: change }
+          : { add: await Promise.all(change.map(readLocalDictionary)) };
+      props.setLocalDictionaries(await storedDictionaries(update));
     } catch (error) {
-      alert(error instanceof Error ? error.message : "사전을 읽지 못했습니다.");
+      alert(
+        `hdTrans 사전 변경을 저장하지 못했습니다. 기존 사전은 유지됩니다.\n${error instanceof Error ? error.message : ""}`,
+      );
+    } finally {
+      setSaving(false);
     }
   };
 
@@ -129,8 +137,8 @@ export const DictionaryModal = (props: DictionaryModalProps) => {
               <h3 class="aa-title text-sm font-bold">hdTrans 전용 사전</h3>
               <p class="aa-muted text-xs">
                 일본어와 한국어를 탭으로 구분한 TXT·TSV 또는 Ehnd UserDict*.txt를 여러 개
-                선택하세요. 같은 이름은 교체됩니다. 이 탭에서만 쓰고 새로고침하면 해제됩니다. AI에는
-                전송하지 않습니다.
+                선택하세요. 같은 이름은 교체됩니다. 이 브라우저에 자동 저장하고 다음 접속 시 다시
+                적용합니다. AI에는 전송하지 않습니다.
               </p>
               <input
                 type="file"
@@ -138,8 +146,16 @@ export const DictionaryModal = (props: DictionaryModalProps) => {
                 accept=".txt,.tsv"
                 aria-label="hdTrans 사전 추가"
                 class="aa-input w-full rounded p-2 text-xs"
-                onChange={importLocal}
+                disabled={!props.localDictionaries || saving()}
+                onChange={(event) => {
+                  const files = Array.from(event.currentTarget.files ?? []);
+                  event.currentTarget.value = "";
+                  if (files.length) void updateLocal(files);
+                }}
               />
+              <Show when={!props.localDictionaries || saving()}>
+                <p class="aa-muted text-xs">{saving() ? "사전 저장 중…" : "사전 불러오는 중…"}</p>
+              </Show>
               <For each={props.localDictionaries}>
                 {(dict) => (
                   <div class="flex gap-2 items-center text-xs">
@@ -149,11 +165,8 @@ export const DictionaryModal = (props: DictionaryModalProps) => {
                     <button
                       class="aa-button rounded p-1"
                       aria-label={`${dict.name} 제거`}
-                      onClick={() =>
-                        props.setLocalDictionaries(
-                          props.localDictionaries.filter((item) => item !== dict),
-                        )
-                      }
+                      disabled={saving()}
+                      onClick={() => updateLocal(dict.name)}
                     >
                       <Trash2 class="size-4" />
                     </button>
