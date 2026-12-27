@@ -790,7 +790,8 @@ function App() {
             onSegmentsChange={setSegments}
             dragMode={dragMode()}
             onToggleDragMode={toggleDragMode}
-            busy={isTranslating()}
+            onAutoSelect={handleSelectAllJapanese}
+            busy={isTranslating() || (useHdTrans() && !localDictionaries())}
           />
         </Show>
       </main>
@@ -890,8 +891,14 @@ function App() {
         <div class="space-y-2">
           <div>
             <span class="aa-linkish font-semibold">선택 모드</span>
-            <p>번역문에 마우스를 올리거나 편집 모드에서 단어를 선택하면 원문을 볼 수 있습니다.</p>
-            <p>1 가로 · 2 세로 · 3 해제. 같은 키를 다시 누르거나 Esc로 클릭 선택으로 돌아갑니다.</p>
+            <p>
+              스마트 모드에서 클릭하면 번역 대상을 바꾸고, 드래그하면 글자를 복사할 수 있습니다.
+              번역문에 마우스를 올리거나 편집 모드에서 단어를 선택하면 원문을 볼 수 있습니다.
+            </p>
+            <p>
+              0 자동 선택 · 1 가로 · 2 세로 · 3 해제. 1~3을 다시 누르거나 Esc로 클릭 선택으로
+              돌아갑니다.
+            </p>
             <p class="mt-1">
               가로·세로로 선택하고 [해제]를 켠 뒤 잘못 잡힌 글자만 드래그해 빼세요. 세로쓰기는 한
               열씩 지정하세요. 반복되는 오인식은 [설정 → 선택 규칙]에서 제외할 수 있습니다.

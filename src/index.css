@@ -208,6 +208,11 @@ body {
   color: var(--aa-text);
 }
 
+.aa-editor.select-text ::selection {
+  background: #ffdc83;
+  color: #242018;
+}
+
 .aa-aa-faint {
   color: var(--aa-aa-muted);
 }

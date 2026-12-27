@@ -27,6 +27,7 @@ interface EditorProps {
   onSegmentsChange: (segments: TextSegment[]) => void;
   dragMode: DragMode | null;
   onToggleDragMode: (mode: DragMode) => void;
+  onAutoSelect: () => void;
   busy: boolean;
 }
 
@@ -110,7 +111,8 @@ export const Editor = (props: EditorProps) => {
       )
         return;
       const mode = event.key === "Escape" ? props.dragMode : dragModes[Number(event.key) - 1];
-      if (!mode || (dragState && event.key !== "Escape")) return;
+      if (!mode && event.key !== "0") return;
+      if (dragState && event.key !== "Escape") return;
       if (
         event.target instanceof HTMLElement &&
         (event.target.isContentEditable || event.target.matches("input, textarea, select"))
@@ -118,7 +120,8 @@ export const Editor = (props: EditorProps) => {
         return;
       if (document.querySelector(".aa-modal-overlay, dialog[open], [popover]:popover-open")) return;
       event.preventDefault();
-      props.onToggleDragMode(mode);
+      if (event.key === "0") props.onAutoSelect();
+      else if (mode) props.onToggleDragMode(mode);
     };
     window.addEventListener("keydown", onKeyDown);
     return () => {
@@ -268,7 +271,7 @@ export const Editor = (props: EditorProps) => {
   };
 
   return (
-    <div class="relative w-full h-full flex flex-col">
+    <div class="relative w-full h-full flex flex-col lg:[&>.aa-editor]:pb-28 lg:[&>.aa-viewer]:pb-28">
       <Show when={preview()?.mode === props.viewMode && pairs().get(preview().id)}>
         {(pair) => (
           <div
@@ -295,7 +298,7 @@ export const Editor = (props: EditorProps) => {
       <Switch>
         <Match when={props.viewMode === "viewer"}>
           <div
-            class="w-full h-full p-4 overflow-auto whitespace-pre font-aa leading-tight select-text text-[#2e2e2e]"
+            class="aa-viewer w-full h-full p-4 overflow-auto whitespace-pre font-aa leading-tight select-text text-[#2e2e2e]"
             style={{
               "font-size": `${props.fontSize}px`,
               "background-color": getViewerBackgroundColor(),
@@ -340,8 +343,8 @@ export const Editor = (props: EditorProps) => {
         <Match when={props.viewMode === "smart"}>
           <div
             class={[
-              "aa-editor relative h-full w-full overflow-auto whitespace-pre p-4 font-aa leading-tight select-none touch-none",
-              { "cursor-crosshair": !!props.dragMode },
+              "aa-editor relative h-full w-full overflow-auto whitespace-pre p-4 font-aa leading-tight",
+              props.dragMode ? "cursor-crosshair select-none touch-none" : "select-text",
             ]}
             style={{ "font-size": `${props.fontSize}px` }}
             onWheel={handleWheel}
@@ -356,7 +359,7 @@ export const Editor = (props: EditorProps) => {
                 <Show
                   when={seg().isJapanese}
                   fallback={
-                    <span id={seg().id} class="aa-aa-faint pointer-events-none">
+                    <span id={seg().id} class="aa-aa-faint">
                       {seg().text}
                     </span>
                   }
@@ -369,6 +372,8 @@ export const Editor = (props: EditorProps) => {
                     aria-describedby={preview()?.id === seg().id ? "aa-review" : undefined}
                     onClick={(e) => {
                       e.stopPropagation();
+                      // Browsers dispatch click after a text selection within the same span.
+                      if (!props.dragMode && window.getSelection()?.type === "Range") return;
                       toggleSegmentSelection(seg().id);
                     }}
                     class={[

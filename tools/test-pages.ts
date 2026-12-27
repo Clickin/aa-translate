@@ -93,7 +93,38 @@ try {
     buffer: Buffer.from(source),
   });
   await page.getByText("今日は本を読みます。", { exact: true }).first().waitFor();
-  await page.getByTitle("모든 일본어 텍스트 선택").click();
+  assert.equal(
+    await page.getByTitle("모든 일본어 텍스트 선택").getAttribute("aria-keyshortcuts"),
+    "0",
+  );
+  const dragText = async (selector: string, start: number, end: number) => {
+    const [x1, x2, y] = await page
+      .locator(selector)
+      .first()
+      .evaluate(
+        (span, [start, end]) => {
+          const range = document.createRange();
+          range.setStart(span.firstChild!, start);
+          range.setEnd(span.firstChild!, end);
+          const rect = range.getBoundingClientRect();
+          return [rect.left + 1, rect.right - 1, rect.top + rect.height / 2];
+        },
+        [start, end],
+      );
+    await page.mouse.move(x1, y);
+    await page.mouse.down();
+    await page.mouse.move(x2, y, { steps: 8 });
+    await page.mouse.up();
+    await page.keyboard.press("ControlOrMeta+c");
+    return page.evaluate(() => navigator.clipboard.readText());
+  };
+  assert.equal(await dragText(".aa-aa-faint", 2, 4), "/\\");
+  await page.keyboard.press("0");
+  await page.getByText("4개 선택됨", { exact: true }).waitFor({ timeout: 3000 });
+  assert.equal(await dragText(".aa-aa-selected", 0, 3), "今日は");
+  assert.equal(await page.locator(".aa-aa-selected").count(), 4);
+  const tools = page.getByRole("group", { name: "번역 도구" });
+  assert.equal(await tools.evaluate((el) => getComputedStyle(el).position), "fixed");
   await page.getByRole("button", { name: "일괄 번역", exact: true }).click();
   await page.getByText("오늘은 책을 읽습니다.", { exact: true }).first().waitFor();
   await page.getByText("야루오는 책을 읽습니다.", { exact: true }).first().waitFor();
@@ -105,6 +136,7 @@ try {
   );
   await checkCopy("원문", source);
   await page.setViewportSize({ width: 375, height: 667 });
+  assert.notEqual(await tools.evaluate((el) => getComputedStyle(el).position), "fixed");
   await page.getByRole("button", { name: "파일", exact: true }).click();
   await page.getByRole("button", { name: "PNG", exact: true }).waitFor({ timeout: 2500 });
   assert.ok(

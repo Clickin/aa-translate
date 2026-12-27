@@ -23,8 +23,12 @@ interface ToolbarProps {
 
 export const Toolbar = (props: ToolbarProps) => {
   return (
-    <div class="aa-header flex shrink-0 flex-wrap items-center gap-1 border-b px-2 py-1 text-sm sm:px-4">
-      <div class="flex flex-1 flex-wrap items-center gap-1">
+    <div
+      role="group"
+      aria-label="번역 도구"
+      class="aa-header flex shrink-0 flex-wrap items-center gap-1 border-b px-2 py-1 text-sm sm:px-4 lg:fixed lg:bottom-12 lg:left-1/2 lg:z-20 lg:w-max lg:max-w-[calc(100%-2rem)] lg:-translate-x-1/2 lg:rounded-xl lg:border lg:p-2 lg:shadow-xl lg:backdrop-blur-md"
+    >
+      <div class="flex flex-wrap items-center gap-1 max-lg:flex-1">
         <div class="aa-toolbar-group flex rounded-md p-1 sm:mr-2 max-sm:[&>button]:px-2">
           <button
             onClick={() => props.onChangeViewMode("raw")}
@@ -102,11 +106,18 @@ export const Toolbar = (props: ToolbarProps) => {
             <button
               disabled={props.isTranslating}
               onClick={props.onAutoSelect}
+              aria-keyshortcuts="0"
               class="aa-button flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-medium transition-colors sm:px-3"
               title="모든 일본어 텍스트 선택"
             >
               <CheckSquare class="w-3.5 h-3.5" />
-              <span class="inline">자동 선택</span>
+              <span>자동 선택</span>
+              <kbd
+                aria-hidden="true"
+                class="hidden sm:inline rounded border px-1 text-xs opacity-70"
+              >
+                0
+              </kbd>
             </button>
             {dragModes.map((mode, index) => (
               <button
@@ -140,7 +151,7 @@ export const Toolbar = (props: ToolbarProps) => {
             {props.smartSelectionCount > 0 && (
               <>
                 <div class="aa-rule mx-1 hidden h-8 w-px sm:block"></div>
-                <span class="aa-linkish text-xs font-bold ml-auto whitespace-nowrap">
+                <span class="aa-linkish text-xs font-bold max-lg:ml-auto whitespace-nowrap lg:mr-2">
                   {props.smartSelectionCount}개 선택됨
                 </span>
                 <button

@@ -14,6 +14,16 @@ interface Version {
 
 const changelogData: Version[] = [
   {
+    version: "0.1.0",
+    date: "2026.12.27",
+    changes: [
+      "Clickin/aa-translate 첫 정식 릴리스입니다. 아래 v1.x 항목은 원본 프로젝트의 이전 기록입니다.",
+      "hdTrans 로컬 번역, 사용자 사전 저장, 작업 자동 복구 및 원문 비교를 지원합니다.",
+      "스마트 모드에서 0으로 자동 선택하고, 드래그로 감지되지 않은 글자도 복사할 수 있습니다.",
+      "Windows·Linux 실행 파일에서 ChatGPT 구독 번역과 새 릴리스 확인을 지원합니다.",
+    ],
+  },
+  {
     version: "1.12.0",
     date: "2025.11.21",
     changes: [
