@@ -9,7 +9,7 @@ const hostname = process.env.AA_TRANSLATOR_HOST || "127.0.0.1";
 const app = createApp({ localChatGPT: hostname === "127.0.0.1" });
 const assets = new Set(getAssetKeys());
 if (hostname === "127.0.0.1") {
-  enableUpdates(app, "sea", JSON.parse(getAsset("/aa-build.json", "utf8")));
+  enableUpdates(app, JSON.parse(getAsset("/aa-build.json", "utf8")));
 }
 app.get("*", (c) => {
   const path = c.req.path === "/" ? "/index.html" : c.req.path;

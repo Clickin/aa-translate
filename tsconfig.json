@@ -1,5 +1,4 @@
 {
-  "exclude": ["tools/bun-entry.ts", "node_modules"],
   "compilerOptions": {
     "target": "ES2022",
     "strict": false,

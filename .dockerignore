@@ -5,6 +5,7 @@
 data
 dist
 node_modules
+backend/client
 coverage
 *.log
 .env

@@ -1,6 +1,7 @@
 node_modules/
 build/
 dist/
+/backend/client/
 coverage/
 .vite/
 .vite-temp/

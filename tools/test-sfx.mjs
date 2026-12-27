@@ -10,7 +10,7 @@ const server = spawn(resolve(process.argv[2]), [], {
   cwd,
   env: { ...process.env, AA_TRANSLATOR_PORT: "0", AA_TRANSLATOR_OPEN_BROWSER: "0" },
   stdio: ["ignore", "pipe", "inherit"],
-  timeout: 30000,
+  timeout: 120000,
 });
 const closed = new Promise((done) => server.once("close", done));
 try {
@@ -22,7 +22,7 @@ try {
   }
   assert.ok(url, "Executable exited before opening the local server");
   const get = async (path) => {
-    const response = await fetch(url + path, { signal: AbortSignal.timeout(5000) });
+    const response = await fetch(url + path, { signal: AbortSignal.timeout(path.endsWith(".wasm") ? 90000 : 5000) });
     assert.equal(response.status, 200, path);
     return response;
   };

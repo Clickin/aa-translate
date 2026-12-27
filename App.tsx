@@ -672,7 +672,7 @@ function App() {
               href="./hdtrans/about.html"
               target="_blank"
               rel="noopener noreferrer"
-              title="최초 번역 시 약 26 MB 다운로드 · 소스 및 라이선스"
+              title="hdTrans 다운로드 안내 · 소스 및 라이선스"
             >
               hdTrans 안내
             </a>
@@ -918,7 +918,7 @@ function App() {
             </span>
             <p>
               API 번역은 [설정 → 프로필]에서 설정합니다. hdTrans는 키 없이 브라우저에서 실행하며 첫
-              번역 시 엔진과 사전(약 26 MB)을 받습니다. AI 프롬프트는 적용되지 않습니다.
+              번역 시 엔진과 사전을 불러옵니다. AI 프롬프트는 적용되지 않습니다.
             </p>
           </div>
         </div>

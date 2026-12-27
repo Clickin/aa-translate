@@ -12,7 +12,7 @@ export interface Session {
   expires: number;
 }
 
-// Node SEA and Bun AOT can both use Windows' built-in DPAPI without a native addon.
+// Node SEA uses Windows' built-in DPAPI without a native addon.
 // Pass secrets over stdin, never in process arguments or error messages.
 function dpapi(data: Buffer, operation: "Protect" | "Unprotect"): Promise<Buffer> {
   const exe = join(process.env.SystemRoot!, "System32/WindowsPowerShell/v1.0/powershell.exe");

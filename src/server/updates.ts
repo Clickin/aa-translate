@@ -58,10 +58,10 @@ export async function replaceExecutable(path: string, asset: Asset, response: Re
   }
 }
 
-export function enableUpdates(app: Hono, kind: "sea" | "bun-aot", build: Build) {
+export function enableUpdates(app: Hono, build: Build) {
   if (process.env.AA_TRANSLATOR_UPDATES === "0") return;
   const platform = process.platform === "win32" ? "windows-x64.exe" : "linux-x64";
-  const name = `aa-translator${kind === "sea" ? "" : "-bun-aot"}-${platform}`;
+  const name = `aa-translator-${platform}`;
   const supported = process.arch === "x64" && ["win32", "linux"].includes(process.platform);
   let latest: { tag: string; asset?: Asset } | undefined;
   let checking: Promise<void> | undefined;

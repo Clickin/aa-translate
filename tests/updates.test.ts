@@ -46,7 +46,7 @@ test("verified download replaces only the test executable; damaged download leav
 test("release lookup is shared; installer rejects a foreign origin", async (t) => {
   const app = new Hono();
   const fetch = t.mock.method(globalThis, "fetch", async () => Response.json(release));
-  enableUpdates(app, "sea", build);
+  enableUpdates(app, build);
   const url = "http://127.0.0.1:3000/api/update";
   const results = await Promise.all([app.request(url), app.request(url)]);
   assert.equal((await results[0].json()).tag, release.tag_name);

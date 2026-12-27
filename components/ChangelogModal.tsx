@@ -14,6 +14,15 @@ interface Version {
 
 const changelogData: Version[] = [
   {
+    version: "0.2.0",
+    date: "2026.12.28",
+    changes: [
+      "Windows·Linux용 Go 경량판을 추가했습니다. hdTrans 엔진과 사전은 처음 쓸 때만 내려받아 검증한 뒤 저장합니다.",
+      "Go 경량판은 기존 프로필과 ChatGPT 로그인 저장 형식을 사용합니다. Windows에서는 DPAPI를 직접 호출합니다.",
+      "첫 실행부터 오프라인으로 번역하려면 hdTrans를 내장한 Node SEA를 선택하세요.",
+    ],
+  },
+  {
     version: "0.1.0",
     date: "2026.12.27",
     changes: [
