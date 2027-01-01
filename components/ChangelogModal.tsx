@@ -1,4 +1,4 @@
-import { Show } from "solid-js";
+import { createEffect, Show } from "solid-js";
 import { X, History, GitCommit } from "@lucide/solid";
 
 interface ChangelogModalProps {
@@ -139,58 +139,88 @@ const changelogData: Version[] = [
   },
 ];
 
-export const ChangelogModal = (props: ChangelogModalProps) => (
-  <Show when={props.isOpen}>
-    <div class="aa-modal-overlay fixed inset-0 z-[100] flex items-center justify-center p-4 backdrop-blur-sm animate-in fade-in duration-200">
-      <div class="aa-modal flex max-h-[80vh] w-full max-w-2xl flex-col rounded-md shadow-2xl">
-        <div class="aa-modal-header flex items-center justify-between border-b p-6">
-          <h2 class="aa-title flex items-center gap-2 text-xl font-bold">
-            <History class="aa-linkish w-5 h-5" />
-            업데이트 내역
-          </h2>
-          <button
-            onClick={() => props.onClose()}
-            class="aa-muted hover:text-[var(--aa-text)] transition-colors"
-          >
-            <X class="w-6 h-6" />
-          </button>
-        </div>
+export const ChangelogModal = (props: ChangelogModalProps) => {
+  createEffect(
+    () => props.isOpen,
+    (isOpen) => {
+      if (!isOpen) return;
+      const onKeyDown = (e: KeyboardEvent) => {
+        if (e.key === "Escape") props.onClose();
+      };
+      window.addEventListener("keydown", onKeyDown);
+      return () => window.removeEventListener("keydown", onKeyDown);
+    },
+  );
 
-        <div class="aa-muted overflow-y-auto p-6 leading-relaxed custom-scrollbar">
-          <div class="relative ml-3 space-y-8 border-l border-[var(--aa-border)]">
-            {changelogData.map((ver) => (
-              <div class="mb-8 ml-6 relative group">
-                <span class="aa-panel-soft absolute -left-[31px] top-1.5 flex h-4 w-4 items-center justify-center rounded-full transition-colors group-hover:border-[var(--aa-accent)]">
-                  <div class="h-1.5 w-1.5 rounded-full bg-[var(--aa-subtle)] transition-colors group-hover:bg-[var(--aa-accent)]"></div>
-                </span>
+  return (
+    <Show when={props.isOpen}>
+      <div
+        class="aa-modal-overlay fixed inset-0 z-[100] flex items-center justify-center p-4 backdrop-blur-sm"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) props.onClose();
+        }}
+      >
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="changelog-modal-title"
+          class="aa-modal flex max-h-[85dvh] w-full max-w-2xl flex-col rounded-md shadow-2xl"
+        >
+          <div class="aa-modal-header flex items-center justify-between border-b p-5">
+            <h2
+              id="changelog-modal-title"
+              class="aa-title flex items-center gap-2 text-lg font-bold"
+            >
+              <History class="aa-linkish h-5 w-5" />
+              업데이트 내역
+            </h2>
+            <button
+              aria-label="닫기"
+              onClick={() => props.onClose()}
+              class="aa-muted hover:text-[var(--aa-text)] transition-colors"
+            >
+              <X class="h-5 w-5" />
+            </button>
+          </div>
 
-                <div class="flex items-baseline justify-between mb-2">
-                  <h3 class="aa-title flex items-center gap-2 text-lg font-bold">v{ver.version}</h3>
-                  <span class="aa-subtle font-mono text-xs">{ver.date}</span>
+          <div class="aa-muted overflow-y-auto p-5 leading-relaxed">
+            <div class="relative ml-3 space-y-8 border-l border-[var(--aa-border)]">
+              {changelogData.map((ver) => (
+                <div class="mb-8 ml-6 relative group">
+                  <span class="aa-panel-soft absolute -left-[31px] top-1.5 flex h-4 w-4 items-center justify-center rounded-full transition-colors group-hover:border-[var(--aa-accent)]">
+                    <div class="h-1.5 w-1.5 rounded-full bg-[var(--aa-subtle)] transition-colors group-hover:bg-[var(--aa-accent)]"></div>
+                  </span>
+
+                  <div class="flex items-baseline justify-between mb-2">
+                    <h3 class="aa-title flex items-center gap-2 text-lg font-bold">
+                      v{ver.version}
+                    </h3>
+                    <span class="aa-subtle font-mono text-xs">{ver.date}</span>
+                  </div>
+
+                  <ul class="space-y-2">
+                    {ver.changes.map((change) => (
+                      <li class="aa-muted flex items-start gap-2 text-sm">
+                        <GitCommit class="aa-subtle mt-0.5 h-4 w-4 shrink-0" />
+                        <span>{change}</span>
+                      </li>
+                    ))}
+                  </ul>
                 </div>
+              ))}
+            </div>
+          </div>
 
-                <ul class="space-y-2">
-                  {ver.changes.map((change) => (
-                    <li class="aa-muted flex items-start gap-2 text-sm">
-                      <GitCommit class="aa-subtle mt-0.5 h-4 w-4 shrink-0" />
-                      <span>{change}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ))}
+          <div class="aa-modal-footer flex justify-end border-t p-4">
+            <button
+              onClick={() => props.onClose()}
+              class="aa-button rounded px-4 py-2 text-sm font-medium transition-colors"
+            >
+              닫기
+            </button>
           </div>
         </div>
-
-        <div class="aa-modal-footer flex justify-end border-t p-4">
-          <button
-            onClick={() => props.onClose()}
-            class="aa-button rounded px-4 py-2 text-sm font-medium transition-colors"
-          >
-            닫기
-          </button>
-        </div>
       </div>
-    </div>
-  </Show>
-);
+    </Show>
+  );
+};

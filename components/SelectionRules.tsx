@@ -29,6 +29,8 @@ export const SelectionRules = (props: { selected: TextSegment[] }) => {
   const [phrases, setPhrases] = createSignal(selectedRulePhrases([]));
 
   function open() {
+    const settingsMenu = document.getElementById("aa-settings") as HTMLElement | null;
+    if (settingsMenu?.matches(":popover-open")) settingsMenu.hidePopover();
     setRules(loadRules());
     setPhrases(selectedRulePhrases(props.selected));
     dialog.showModal();
@@ -45,13 +47,8 @@ export const SelectionRules = (props: { selected: TextSegment[] }) => {
 
   return (
     <>
-      <button
-        class="aa-button flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs sm:px-3"
-        onClick={open}
-        title="자동 선택 규칙"
-        aria-label="자동 선택 규칙"
-      >
-        <ListChecks class="w-3.5 h-3.5" />
+      <button onClick={open} title="자동 선택 규칙" aria-label="자동 선택 규칙">
+        <ListChecks class="size-4" />
         <span>선택 규칙</span>
       </button>
       <dialog

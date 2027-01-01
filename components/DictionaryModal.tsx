@@ -1,5 +1,5 @@
 import { logEvent, logFailure } from "../services/diagnostics";
-import { createSignal, For, Show } from "solid-js";
+import { createEffect, createSignal, For, Show } from "solid-js";
 import { X, Book, Plus, Trash2, Save, Upload, Download } from "@lucide/solid";
 import type { JSX } from "@solidjs/web";
 import type { DictionaryEntry } from "../types";
@@ -25,6 +25,18 @@ export const DictionaryModal = (props: DictionaryModalProps) => {
   const [newOriginal, setNewOriginal] = createSignal("");
   const [newTranslated, setNewTranslated] = createSignal("");
   let fileInput: HTMLInputElement;
+
+  createEffect(
+    () => props.isOpen,
+    (isOpen) => {
+      if (!isOpen) return;
+      const onKeyDown = (e: KeyboardEvent) => {
+        if (e.key === "Escape") props.onClose();
+      };
+      window.addEventListener("keydown", onKeyDown);
+      return () => window.removeEventListener("keydown", onKeyDown);
+    },
+  );
 
   const handleAdd = () => {
     if (newOriginal().trim() && newTranslated().trim()) {
@@ -124,22 +136,36 @@ export const DictionaryModal = (props: DictionaryModalProps) => {
 
   return (
     <Show when={props.isOpen}>
-      <div class="aa-modal-overlay fixed inset-0 z-[100] flex items-center justify-center p-4 backdrop-blur-sm animate-in fade-in duration-200">
-        <div class="aa-modal flex max-h-[85vh] w-full max-w-2xl flex-col rounded-md shadow-2xl">
-          <div class="aa-modal-header flex items-center justify-between border-b p-6">
-            <h2 class="aa-title flex items-center gap-2 text-xl font-bold">
-              <Book class="aa-linkish w-5 h-5" />
+      <div
+        class="aa-modal-overlay fixed inset-0 z-[100] flex items-center justify-center p-4 backdrop-blur-sm"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) props.onClose();
+        }}
+      >
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="dictionary-modal-title"
+          class="aa-modal flex max-h-[85dvh] w-full max-w-2xl flex-col rounded-md shadow-2xl"
+        >
+          <div class="aa-modal-header flex items-center justify-between border-b p-5">
+            <h2
+              id="dictionary-modal-title"
+              class="aa-title flex items-center gap-2 text-lg font-bold"
+            >
+              <Book class="aa-linkish h-5 w-5" />
               번역 사전 설정
             </h2>
             <button
+              aria-label="닫기"
               onClick={() => props.onClose()}
               class="aa-muted hover:text-[var(--aa-text)] transition-colors"
             >
-              <X class="w-6 h-6" />
+              <X class="h-5 w-5" />
             </button>
           </div>
 
-          <div class="p-6 overflow-y-auto flex-1 space-y-8 custom-scrollbar">
+          <div class="flex-1 space-y-8 overflow-y-auto p-5">
             <section class="space-y-2">
               <h3 class="aa-title text-sm font-bold">hdTrans 전용 사전</h3>
               <p class="aa-muted text-xs">

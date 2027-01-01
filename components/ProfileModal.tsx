@@ -71,6 +71,9 @@ const defaultsForProvider = (provider: TranslationProvider, isBrowserMode: boole
   return serverEmptyForm;
 };
 
+const providerLabel = (provider: TranslationProvider) =>
+  provider === "chatgpt" ? "ChatGPT 구독" : provider === "gemini" ? "Gemini" : "OpenAI 호환";
+
 const profileForm = (profile: TranslationProfile) => ({
   id: profile.id,
   name: profile.name,
@@ -107,6 +110,25 @@ export const ProfileModal = (props: ProfileModalProps) => {
   const setStatus = (status: string) => setDraft((prev) => ({ ...prev, status }));
 
   const isPlan = () => form().provider === "chatgpt";
+  const isOpenAICompat = () => form().provider === "openai-compatible";
+  const selectedProfile = createMemo(() =>
+    props.profiles.find((profile) => profile.id === form().id),
+  );
+  const apiKeyPlaceholder = () => {
+    if (selectedProfile()?.hasApiKey) return "저장된 API 키 유지 (변경 시 입력)";
+    return isOpenAICompat() ? "선택 사항 (로컬 서버는 비워둘 수 있음)" : "API 키를 입력하세요";
+  };
+  createEffect(
+    () => props.isOpen,
+    (isOpen) => {
+      if (!isOpen) return;
+      const onKeyDown = (e: KeyboardEvent) => {
+        if (e.key === "Escape") props.onClose();
+      };
+      window.addEventListener("keydown", onKeyDown);
+      return () => window.removeEventListener("keydown", onKeyDown);
+    },
+  );
   const supported = (id: string) =>
     modelEfforts(id, draft().models.find((m) => m.id === id)?.reasoningEfforts);
   const chooseModel = (model: string) => {
@@ -238,23 +260,34 @@ export const ProfileModal = (props: ProfileModalProps) => {
 
   return (
     <Show when={props.isOpen}>
-      <div class="aa-modal-overlay fixed inset-0 z-[100] flex items-center justify-center p-4 backdrop-blur-sm">
-        <div class="aa-modal flex w-full max-w-3xl flex-col rounded-md shadow-2xl">
-          <div class="aa-modal-header flex items-center justify-between border-b p-5">
-            <h2 class="aa-title flex items-center gap-2 text-lg font-bold">
-              <Server class="aa-linkish w-5 h-5" />
-              Provider Profiles
+      <div
+        class="aa-modal-overlay fixed inset-0 z-[100] flex items-center justify-center p-4 backdrop-blur-sm"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) props.onClose();
+        }}
+      >
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="profile-modal-title"
+          class="aa-modal flex max-h-[90dvh] w-full max-w-3xl flex-col overflow-hidden rounded-md shadow-2xl"
+        >
+          <div class="aa-modal-header flex shrink-0 items-center justify-between border-b p-5">
+            <h2 id="profile-modal-title" class="aa-title flex items-center gap-2 text-lg font-bold">
+              <Server class="aa-linkish h-5 w-5" />
+              번역 프로필 설정
             </h2>
             <button
+              aria-label="닫기"
               onClick={() => props.onClose()}
               class="aa-muted hover:text-[var(--aa-text)] transition-colors"
             >
-              <X class="w-5 h-5" />
+              <X class="h-5 w-5" />
             </button>
           </div>
 
-          <div class="grid grid-cols-1 md:grid-cols-[220px_1fr] min-h-[420px]">
-            <div class="aa-divider space-y-2 border-r p-3">
+          <div class="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto md:grid-cols-[220px_1fr] md:overflow-hidden">
+            <div class="aa-divider space-y-2 border-b p-3 md:overflow-y-auto md:border-r md:border-b-0">
               <For each={props.profiles}>
                 {(profile) => (
                   <button
@@ -269,11 +302,11 @@ export const ProfileModal = (props: ProfileModalProps) => {
                     <div class="flex items-center justify-between gap-2">
                       <span class="truncate font-medium">{profile.name}</span>
                       {profile.isDefault && (
-                        <CheckCircle2 class="w-4 h-4 shrink-0 text-[var(--aa-success)]" />
+                        <CheckCircle2 class="h-4 w-4 shrink-0 text-[var(--aa-success)]" />
                       )}
                     </div>
                     <div class="aa-subtle mt-1 truncate text-[11px]">
-                      {profile.provider} / {profile.model}
+                      {providerLabel(profile.provider)} / {profile.model || "자동"}
                     </div>
                   </button>
                 )}
@@ -286,13 +319,13 @@ export const ProfileModal = (props: ProfileModalProps) => {
               </button>
             </div>
 
-            <div class="p-5 space-y-4">
+            <div class="space-y-4 p-5 md:overflow-y-auto">
               {isBrowserMode && (
                 <p class="aa-panel-soft aa-muted rounded px-3 py-2 text-xs">
                   API 키는 이 브라우저에만 저장됩니다. ChatGPT 구독은 로컬 실행 파일에서 이용하세요.
                 </p>
               )}
-              <div class="grid grid-cols-1 md:grid-cols-2 gap-3">
+              <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
                 <label class="aa-muted space-y-1 text-sm">
                   <span>이름</span>
                   <input
@@ -302,7 +335,7 @@ export const ProfileModal = (props: ProfileModalProps) => {
                   />
                 </label>
                 <label class="aa-muted space-y-1 text-sm">
-                  <span>Provider</span>
+                  <span>제공자</span>
                   <select
                     class="aa-input w-full rounded px-3 py-2"
                     value={form().provider}
@@ -318,7 +351,7 @@ export const ProfileModal = (props: ProfileModalProps) => {
                       ChatGPT 구독{local ? "" : " (로컬 실행 전용)"}
                     </option>
                     <option value="gemini">Gemini</option>
-                    <option value="openai-compatible">OpenAI-compatible</option>
+                    <option value="openai-compatible">OpenAI 호환</option>
                   </select>
                 </label>
                 <Show when={isPlan()}>
@@ -374,7 +407,7 @@ export const ProfileModal = (props: ProfileModalProps) => {
                     </Show>
                   </section>
                 </Show>
-                <Show when={!isPlan()}>
+                <Show when={isOpenAICompat()}>
                   <label class="aa-muted space-y-1 text-sm md:col-span-2">
                     <span>Base URL</span>
                     <input
@@ -387,7 +420,7 @@ export const ProfileModal = (props: ProfileModalProps) => {
                 <Show when={!isPlan() || account()}>
                   <div class="aa-muted space-y-1 text-sm">
                     <div class="flex items-center justify-between gap-2">
-                      <span>Model</span>
+                      <span>모델</span>
                       <button
                         type="button"
                         onClick={loadModels}
@@ -484,17 +517,19 @@ export const ProfileModal = (props: ProfileModalProps) => {
                 </Show>
                 <Show when={!isPlan()}>
                   <label class="aa-muted space-y-1 text-sm">
-                    <span>API Key</span>
+                    <span>API 키</span>
                     <input
                       type="password"
                       class="aa-input w-full rounded px-3 py-2 font-mono text-xs"
                       value={form().apiKey}
-                      placeholder="저장된 key 유지"
+                      placeholder={apiKeyPlaceholder()}
                       onInput={(e) => setForm({ apiKey: e.currentTarget.value })}
                     />
                   </label>
+                </Show>
+                <Show when={isOpenAICompat()}>
                   <label class="aa-muted space-y-1 text-sm">
-                    <span>Context tokens</span>
+                    <span>컨텍스트 토큰</span>
                     <input
                       type="number"
                       min={0}

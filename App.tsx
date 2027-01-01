@@ -58,6 +58,7 @@ import {
   BellOff,
   Moon,
   Sun,
+  ExternalLink,
 } from "@lucide/solid";
 import { storedDictionaries, type LocalDictionary } from "./services/hdtransDictionary";
 import { translateLocal } from "./services/hdtrans";
@@ -565,7 +566,13 @@ function App() {
             aria-label="파일"
             class="aa-panel aa-header-menu fixed inset-auto m-0 w-56 max-w-[95vw] overflow-y-auto rounded-lg p-1.5 shadow-xl"
           >
-            <button onClick={handleDownload} disabled={!content()} title="번역된 파일 다운로드">
+            <button
+              popovertarget="aa-file"
+              popovertargetaction="hide"
+              onClick={handleDownload}
+              disabled={!content()}
+              title="번역된 파일 다운로드"
+            >
               <Download class="size-4" />
               TXT 다운로드
             </button>
@@ -585,7 +592,12 @@ function App() {
               />
             </Show>
             <hr />
-            <button class="aa-button-danger" onClick={handleClear}>
+            <button
+              popovertarget="aa-file"
+              popovertargetaction="hide"
+              class="aa-button-danger"
+              onClick={handleClear}
+            >
               <X class="size-4" />
               닫기
             </button>
@@ -605,7 +617,7 @@ function App() {
             popovertarget="aa-settings"
             popovertargetaction="hide"
             onClick={() => setIsProfileOpen(true)}
-            title="Provider Profile 설정"
+            title="번역 프로필 설정"
           >
             <Server class="size-4" />
             프로필
@@ -651,10 +663,12 @@ function App() {
             popovertarget="aa-settings"
             popovertargetaction="hide"
             onClick={() => setIsStatsOpen(true)}
-            title="예상 비용 보기"
+            title="AI 사용량 통계 보기"
           >
             <Coins class="size-4" />
-            예상 비용 · ${apiStats().totalCost.toFixed(6)}
+            {!useHdTrans() && activeProfile()?.provider === "gemini"
+              ? `사용량 · $${apiStats().totalCost.toFixed(6)}`
+              : `사용량 · ${apiStats().requestCount}회`}
           </button>
           <Show when={!useHdTrans() && activeProfile()?.provider === "chatgpt"}>
             <a
@@ -663,17 +677,19 @@ function App() {
               rel="noopener noreferrer"
               href="https://chatgpt.com/settings/usage"
             >
+              <ExternalLink class="size-4" />
               사용량 관리
             </a>
           </Show>
           <Show when={useHdTrans()}>
             <a
-              class="aa-linkish text-xs"
+              class="aa-linkish"
               href="./hdtrans/about.html"
               target="_blank"
               rel="noopener noreferrer"
               title="hdTrans 다운로드 안내 · 소스 및 라이선스"
             >
+              <ExternalLink class="size-4" />
               hdTrans 안내
             </a>
           </Show>
@@ -825,7 +841,9 @@ function App() {
               : activeProfile()
                 ? activeProfile().provider === "chatgpt"
                   ? `ChatGPT 구독 / ${activeProfile().model || "자동"}`
-                  : `${activeProfile().provider} / ${activeProfile().model}`
+                  : activeProfile().provider === "openai-compatible"
+                    ? `OpenAI 호환 / ${activeProfile().model}`
+                    : `Gemini / ${activeProfile().model}`
                 : "프로필 미설정"}
           </span>
         </div>
@@ -914,11 +932,12 @@ function App() {
           </div>
           <div>
             <span class="font-semibold" style={{ color: "var(--aa-warn)" }}>
-              Profile
+              번역 프로필 & 엔진
             </span>
             <p>
-              API 번역은 [설정 → 프로필]에서 설정합니다. hdTrans는 키 없이 브라우저에서 실행하며 첫
-              번역 시 엔진과 사전을 불러옵니다. AI 프롬프트는 적용되지 않습니다.
+              AI 번역(Gemini · OpenAI 호환 · ChatGPT 구독)은 [설정 → 프로필]에서 설정합니다.
+              hdTrans는 키 없이 브라우저에서 실행하며 첫 번역 시 엔진과 사전을 불러옵니다. AI
+              프롬프트는 적용되지 않습니다.
             </p>
           </div>
         </div>

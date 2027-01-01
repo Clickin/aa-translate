@@ -31,7 +31,7 @@ export function ExternalJob(props: Props) {
       props.dictionaryPrompt,
     );
     const link = document.createElement("a");
-    link.download = `${props.fileName.replace(/\.[^.]+$/, "")}.claude-job.json`;
+    link.download = `${props.fileName.replace(/\.[^.]+$/, "")}.aa-job.json`;
     link.href = URL.createObjectURL(
       new Blob([JSON.stringify(job, null, 2)], { type: "application/json" }),
     );
@@ -59,22 +59,24 @@ export function ExternalJob(props: Props) {
   return (
     <>
       <button
-        class="aa-button flex gap-1 items-center rounded px-2 py-1.5 text-xs"
+        popovertarget="aa-file"
+        popovertargetaction="hide"
         disabled={props.busy}
         onClick={download}
-        title="Claude 내보내기: 선택한 대사와 프롬프트·사전을 JSON으로 저장"
+        title="선택한 대사와 프롬프트·사전을 외부 번역용 JSON으로 저장"
       >
-        <FileOutput class="w-4 h-4" />
-        Claude 내보내기
+        <FileOutput class="size-4" />
+        외부 작업 내보내기
       </button>
       <button
-        class="aa-button flex gap-1 items-center rounded px-2 py-1.5 text-xs"
+        popovertarget="aa-file"
+        popovertargetaction="hide"
         disabled={!pending() || props.busy}
         onClick={() => input.click()}
         title="같은 탭에서 선택을 유지한 채 번역한 JSON을 불러오세요"
       >
-        <FileInput class="w-4 h-4" />
-        가져오기
+        <FileInput class="size-4" />
+        외부 작업 가져오기
       </button>
       <input
         type="file"

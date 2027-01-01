@@ -1,4 +1,5 @@
 import { createSignal } from "solid-js";
+import { Image } from "@lucide/solid";
 import { createImageZip, linesPerPage, type ImageFormat } from "../services/imageExport";
 
 export const ImageExport = (props: { content: string; fileName: string }) => {
@@ -23,17 +24,18 @@ export const ImageExport = (props: { content: string; fileName: string }) => {
   };
 
   return (
-    <div class="flex items-center gap-1 px-2 py-1.5" title={`${linesPerPage}줄씩 이미지 ZIP 저장`}>
+    <div class="flex items-center gap-2.5 p-2" title={`${linesPerPage}줄씩 이미지 ZIP 저장`}>
+      <Image class="size-4 shrink-0" />
       <span class="mr-auto">{busy() ? "생성 중…" : "이미지 ZIP"}</span>
       <button
-        class="aa-button rounded px-2 py-1"
+        class="aa-button rounded px-2 py-0.5 text-[11px]"
         disabled={busy() || !props.content}
         onClick={() => download("png")}
       >
         PNG
       </button>
       <button
-        class="aa-button rounded px-2 py-1"
+        class="aa-button rounded px-2 py-0.5 text-[11px]"
         disabled={busy() || !props.content}
         onClick={() => download("jpg")}
       >

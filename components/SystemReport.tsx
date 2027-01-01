@@ -1,107 +1,143 @@
-import { Show } from "solid-js";
+import { createEffect, Show } from "solid-js";
 import { X, Zap, Layers, Terminal, Coins } from "@lucide/solid";
 import { DEFAULT_GEMINI_MODEL } from "../src/shared/gemini-models";
+import {
+  DEFAULT_OPENAI_COMPATIBLE_CONTEXT_TOKENS,
+  GEMINI_BATCH_MAX_CHARACTERS,
+  GEMINI_BATCH_MAX_ITEMS,
+  MAX_OPENAI_COMPATIBLE_BATCH_ITEMS,
+  RESPONSE_TOKEN_RESERVE,
+} from "../src/shared/provider-utils";
 
 interface SystemReportProps {
   isOpen: boolean;
   onClose: () => void;
 }
 
-export const SystemReport = (props: SystemReportProps) => (
-  <Show when={props.isOpen}>
-    <div class="aa-modal-overlay fixed inset-0 z-[100] flex items-center justify-center p-4 backdrop-blur-sm animate-in fade-in duration-200">
-      <div class="aa-modal flex max-h-[80vh] w-full max-w-2xl flex-col rounded-md shadow-2xl">
-        <div class="aa-modal-header flex items-center justify-between border-b p-6">
-          <h2 class="aa-title flex items-center gap-2 text-xl font-bold">
-            <Terminal class="aa-linkish w-5 h-5" />
-            시스템 리포트: 로직 & 아키텍처
-          </h2>
-          <button
-            onClick={() => props.onClose()}
-            class="aa-muted hover:text-[var(--aa-text)] transition-colors"
-          >
-            <X class="w-6 h-6" />
-          </button>
-        </div>
+export const SystemReport = (props: SystemReportProps) => {
+  createEffect(
+    () => props.isOpen,
+    (isOpen) => {
+      if (!isOpen) return;
+      const onKeyDown = (e: KeyboardEvent) => {
+        if (e.key === "Escape") props.onClose();
+      };
+      window.addEventListener("keydown", onKeyDown);
+      return () => window.removeEventListener("keydown", onKeyDown);
+    },
+  );
 
-        <div class="aa-muted space-y-6 overflow-y-auto p-6 leading-relaxed">
-          <section>
-            <h3 class="aa-title mb-3 flex items-center gap-2 text-lg font-semibold">
-              <Layers class="w-4 h-4" style={{ color: "var(--aa-success)" }} />
-              1. 스마트 텍스트 분할 (Segmentation)
-            </h3>
-            <p class="aa-muted text-sm">
-              이 시스템은 아스키 아트(AA)의 구조를 밀도 휴리스틱(density heuristics)으로 분석하여
-              캐릭터의 대사와 그림 선(Drawing strokes)을 지능적으로 구별합니다.
-            </p>
-          </section>
+  return (
+    <Show when={props.isOpen}>
+      <div
+        class="aa-modal-overlay fixed inset-0 z-[100] flex items-center justify-center p-4 backdrop-blur-sm"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) props.onClose();
+        }}
+      >
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="system-report-title"
+          class="aa-modal flex max-h-[85dvh] w-full max-w-2xl flex-col rounded-md shadow-2xl"
+        >
+          <div class="aa-modal-header flex items-center justify-between border-b p-5">
+            <h2 id="system-report-title" class="aa-title flex items-center gap-2 text-lg font-bold">
+              <Terminal class="aa-linkish h-5 w-5" />
+              시스템 정보 · 동작 방식
+            </h2>
+            <button
+              aria-label="닫기"
+              onClick={() => props.onClose()}
+              class="aa-muted hover:text-[var(--aa-text)] transition-colors"
+            >
+              <X class="h-5 w-5" />
+            </button>
+          </div>
 
-          <section>
-            <h3 class="aa-title mb-3 flex items-center gap-2 text-lg font-semibold">
-              <Zap class="w-4 h-4" style={{ color: "var(--aa-warn)" }} />
-              2. 비용 최적화 배치 번역 (Batch Translation)
-            </h3>
-            <div class="aa-panel-soft rounded-md p-4 font-mono text-xs">
-              <p class="mb-2 opacity-75">// 청킹 전략 (Chunking Strategy)</p>
-              <p>
-                전략: <span class="aa-linkish">동적 토큰 채우기 (Dynamic Token Filling)</span>
+          <div class="aa-muted space-y-6 overflow-y-auto p-5 leading-relaxed">
+            <section>
+              <h3 class="aa-title mb-2 flex items-center gap-2 text-base font-semibold">
+                <Layers class="h-4 w-4" style={{ color: "var(--aa-success)" }} />
+                1. 스마트 텍스트 분할 (Segmentation)
+              </h3>
+              <p class="aa-muted text-sm">
+                아스키 아트(AA)의 구조를 밀도 휴리스틱과 여백·구분선 분석으로 파악해 캐릭터 대사와
+                그림 선(Drawing strokes)을 구분합니다. 반복되는 오인식은 [설정 → 선택 규칙]에서
+                고정할 수 있습니다.
               </p>
-              <p>
-                목표: <span class="aa-linkish">요청당 약 3000 토큰</span>
-              </p>
-              <p>
-                모델: <span class="aa-linkish">{DEFAULT_GEMINI_MODEL}</span>
-              </p>
-            </div>
-            <p class="mt-2 text-sm">
-              API 오버헤드를 줄이고 컨텍스트 윈도우(Context Window) 활용을 극대화하기 위해 다음과
-              같은 전략을 사용합니다:
-            </p>
-            <ul class="aa-muted ml-2 mt-2 list-inside list-disc space-y-2 text-sm">
-              <li>
-                <strong class="aa-title">원자적 그룹화 (Atomic Grouping):</strong> 문장은 분할
-                불가능한 최소 단위로 취급됩니다. 시스템은{" "}
-                <strong>절대로 문장을 중간에 자르지 않으며</strong>, 현재 배치에 들어가지 않으면
-                다음 배치로 넘깁니다.
-              </li>
-              <li>
-                <strong class="aa-title">동적 채우기 (Dynamic Filling):</strong> 효율성을 위해
-                세그먼트들을 약 4,000자(약 3,000 토큰)가 될 때까지 모아서 하나의 요청으로 보냅니다.
-              </li>
-              <li>
-                <strong class="aa-title">속도 제한 제어 (Rate Limiting):</strong> "429 Too Many
-                Requests" 오류 발생 시 지수 백오프(Exponential Backoff)를 사용하여 자동으로
-                재시도합니다.
-              </li>
-            </ul>
-          </section>
+            </section>
 
-          <section>
-            <h3 class="aa-title mb-3 flex items-center gap-2 text-lg font-semibold">
-              <Coins class="w-4 h-4" style={{ color: "var(--aa-warn)" }} />
-              3. 실시간 비용 예측 (Cost Estimation)
-            </h3>
-            <p class="aa-muted text-sm">
-              비용은 Gemini API에서 반환된 <strong>토큰 사용량 메타데이터(Usage Metadata)</strong>를
-              기반으로 계산됩니다.
-            </p>
-            <div class="aa-panel-soft mt-2 rounded p-3 font-mono text-xs">
-              <p>입력 (Input): 100만 토큰당 $0.50</p>
-              <p>출력 (Output): 100만 토큰당 $3.00</p>
-              <p class="aa-subtle mt-1 italic">* 기본 Gemini 모델 기준 추정치</p>
-            </div>
-          </section>
-        </div>
+            <section>
+              <h3 class="aa-title mb-2 flex items-center gap-2 text-base font-semibold">
+                <Zap class="h-4 w-4" style={{ color: "var(--aa-warn)" }} />
+                2. 엔진별 배치 번역 (Batch Translation)
+              </h3>
+              <div class="aa-panel-soft space-y-1 rounded-md p-4 font-mono text-xs">
+                <p>
+                  Gemini:{" "}
+                  <span class="aa-linkish">
+                    최대 {GEMINI_BATCH_MAX_CHARACTERS.toLocaleString()}자 / {GEMINI_BATCH_MAX_ITEMS}
+                    항목
+                  </span>{" "}
+                  (기본 모델 {DEFAULT_GEMINI_MODEL})
+                </p>
+                <p>
+                  OpenAI 호환 · ChatGPT 구독:{" "}
+                  <span class="aa-linkish">
+                    컨텍스트 토큰(기본 {DEFAULT_OPENAI_COMPATIBLE_CONTEXT_TOKENS.toLocaleString()} −{" "}
+                    {RESPONSE_TOKEN_RESERVE}) / 최대 {MAX_OPENAI_COMPATIBLE_BATCH_ITEMS}항목
+                  </span>
+                </p>
+                <p>
+                  hdTrans: <span class="aa-linkish">브라우저 로컬 WASM 처리 (외부 API 미사용)</span>
+                </p>
+              </div>
+              <ul class="aa-muted ml-2 mt-3 list-inside list-disc space-y-1.5 text-sm">
+                <li>
+                  <strong class="aa-title">원자적 그룹화:</strong> 문장은 중간에 자르지 않고 통째로
+                  묶어 보내며, 현재 배치 한도를 넘기면 다음 배치로 넘깁니다.
+                </li>
+                <li>
+                  <strong class="aa-title">오류 복구:</strong> 배치 응답 형식 오류나 시간 초과가
+                  발생하면 청크를 더 작게 나누거나 재시도하며, 실패한 대사는 원문과 선택 상태를
+                  유지합니다.
+                </li>
+                <li>
+                  <strong class="aa-title">병렬 처리:</strong> ChatGPT 구독 프로필은 설정한 병렬
+                  요청 수(최대 3개)만큼 동시에 처리합니다.
+                </li>
+              </ul>
+            </section>
 
-        <div class="aa-modal-footer flex justify-end border-t p-4">
-          <button
-            onClick={() => props.onClose()}
-            class="aa-button rounded px-4 py-2 text-sm font-medium transition-colors"
-          >
-            닫기
-          </button>
+            <section>
+              <h3 class="aa-title mb-2 flex items-center gap-2 text-base font-semibold">
+                <Coins class="h-4 w-4" style={{ color: "var(--aa-warn)" }} />
+                3. 사용량 및 예상 비용
+              </h3>
+              <p class="aa-muted text-sm">
+                AI 번역 시 공급자가 반환한 입력·출력 토큰 수와 요청 횟수를 세션 단위로 집계합니다.
+              </p>
+              <div class="aa-panel-soft mt-2 space-y-1 rounded p-3 font-mono text-xs">
+                <p>Gemini 예상 단가: 입력 $0.50 / 출력 $3.00 (100만 토큰당 추정치)</p>
+                <p class="aa-subtle">
+                  * OpenAI 호환(로컬 LLM 포함) 및 ChatGPT 구독은 비용을 $0으로 집계하며, hdTrans
+                  로컬 번역은 API 사용량에 포함되지 않습니다.
+                </p>
+              </div>
+            </section>
+          </div>
+
+          <div class="aa-modal-footer flex justify-end border-t p-4">
+            <button
+              onClick={() => props.onClose()}
+              class="aa-button rounded px-4 py-2 text-sm font-medium transition-colors"
+            >
+              닫기
+            </button>
+          </div>
         </div>
       </div>
-    </div>
-  </Show>
-);
+    </Show>
+  );
+};

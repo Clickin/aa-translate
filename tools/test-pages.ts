@@ -50,7 +50,7 @@ try {
     await page.getByTitle(title).click();
     await page.locator("#aa-settings").waitFor({ state: "hidden", timeout: 2000 });
   };
-  await openSettings("Provider Profile 설정");
+  await openSettings("번역 프로필 설정");
   assert.ok(await page.locator('option[value="chatgpt"]').isDisabled());
   await page.reload();
   const logButton = page.getByTitle("실시간 진단 로그");
@@ -168,7 +168,7 @@ try {
   await page.getByRole("button", { name: "비우기", exact: true }).click();
   await log.getByText("아직 기록이 없습니다.").waitFor();
   await logButton.click();
-  await page.getByTitle("읽기 전용 뷰어 모드 (Light Mode)").click();
+  await page.getByTitle("읽기 전용 뷰어 모드").click();
   await page.locator("[data-review]").filter({ hasText: "스승님입니다." }).focus();
   await tooltip.getByText("先生です。", { exact: true }).waitFor({ timeout: 3000 });
   await page.getByTitle("텍스트 편집 모드").click();
