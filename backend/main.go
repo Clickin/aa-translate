@@ -49,12 +49,23 @@ func main() {
 	addr := net.JoinHostPort(host, fmt.Sprint(listener.Addr().(*net.TCPAddr).Port))
 	handler := newServer(addr, data, filepath.Join(home, ".aa-translator"))
 	url := "http://" + addr + "/"
-	fmt.Println("AA Translator Go listening on", url)
+	out, err := os.Stdout.Stat()
+	terminal := err == nil && out.Mode()&os.ModeCharDevice != 0 && os.Getenv("TERM") != "dumb"
+	fmt.Println("AA Translator Go")
+	fmt.Println(startupLink(url, terminal && (runtime.GOOS != "windows" || os.Getenv("WT_SESSION") != "")))
 	if os.Getenv("AA_TRANSLATOR_OPEN_BROWSER") != "0" {
 		go openBrowser(url)
 	}
 	server := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second, IdleTimeout: time.Minute}
 	log.Fatal(server.Serve(listener))
+}
+
+func startupLink(url string, hyperlink bool) string {
+	if !hyperlink {
+		return url
+	}
+	// OSC 8 keeps the URL visible even when the terminal ignores hyperlinks.
+	return "\x1b]8;;" + url + "\x1b\\" + url + "\x1b]8;;\x1b\\"
 }
 
 func openBrowser(url string) {

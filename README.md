@@ -10,14 +10,13 @@
 | --- | --- | --- |
 | 설치나 API 키 없이 번역 | [웹 버전](https://clickin.github.io/aa-translate/) | **hdTrans · 기계번역**을 선택하면 브라우저에서 처리합니다. |
 | ChatGPT 구독, AI API, 로컬 LLM 사용 | **Go 경량판** | 실행 파일은 약 9 MiB입니다. hdTrans를 쓸 때만 엔진과 사전을 추가로 받습니다. |
-| 첫 번역부터 인터넷 없이 사용 | **Node SEA 내장판** | hdTrans 엔진과 사전이 들어 있습니다. 업데이트 조회도 끄려면 `AA_TRANSLATOR_UPDATES=0`을 설정하세요. |
 
-| 운영체제 | Go 경량판 | Node SEA 내장판 |
-| --- | --- | --- |
-| Windows x64 | [EXE 다운로드](https://github.com/Clickin/aa-translate/releases/latest/download/aa-translator-go-windows-x64.exe) | [EXE 다운로드](https://github.com/Clickin/aa-translate/releases/latest/download/aa-translator-windows-x64.exe) |
-| Linux x64 | [실행 파일 다운로드](https://github.com/Clickin/aa-translate/releases/latest/download/aa-translator-go-linux-x64) | [실행 파일 다운로드](https://github.com/Clickin/aa-translate/releases/latest/download/aa-translator-linux-x64) |
+| 운영체제 | Go 경량판 |
+| --- | --- |
+| Windows x64 | [EXE 다운로드](https://github.com/Clickin/aa-translate/releases/latest/download/aa-translator-go-windows-x64.exe) |
+| Linux x64 | [실행 파일 다운로드](https://github.com/Clickin/aa-translate/releases/latest/download/aa-translator-go-linux-x64) |
 
-두 실행판 모두 Go나 Node.js를 별도로 설치할 필요가 없습니다. Windows에서는 받은 파일을 실행하고, Linux에서는 `chmod +x 파일명`으로 실행 권한을 준 뒤 `./파일명`을 실행하세요. 브라우저가 자동으로 열리지 않으면 [127.0.0.1:3000](http://127.0.0.1:3000/)으로 접속하세요. 사용하는 동안 서버 창을 열어 두고, 작업을 저장한 뒤 `Ctrl+C`로 종료합니다.
+Go나 Node.js를 별도로 설치할 필요가 없습니다. Windows에서는 받은 파일을 실행하고, Linux에서는 `chmod +x 파일명`으로 실행 권한을 준 뒤 `./파일명`을 실행하세요. 서버가 시작되면 기본 브라우저가 한 번 열립니다. 열리지 않으면 터미널에 표시된 링크를 클릭하거나 브라우저에 주소를 붙여 넣으세요. 기본 주소는 [http://127.0.0.1:3000/](http://127.0.0.1:3000/)입니다. 사용하는 동안 서버 창을 열어 두고, 작업을 저장한 뒤 `Ctrl+C`로 종료합니다.
 
 ## 첫 번역
 
@@ -120,7 +119,6 @@ pnpm dev             # Hono 서버와 프론트엔드 개발
 | --- | --- |
 | `pnpm run package:go` | `dist/aa-translator-go` 경량판 |
 | `pnpm run package:go:offline` | `dist/aa-translator-go-offline` hdTrans 내장판 (직접 빌드용) |
-| `pnpm run package:sfx` | `dist/aa-translator` Node.js 26 SEA |
 
 Go 명령은 먼저 `backend/client`를 생성하고 `go:embed`로 포함합니다. 같은 폴더를 쓰므로 두 빌드를 동시에 실행하지 마세요. Bash에서는 `GOOS=windows GOARCH=amd64 pnpm run package:go`처럼 교차 빌드할 수 있습니다. Go 의존성 라이선스는 실행 중 `/go-licenses.txt`에서 확인할 수 있습니다.
 
@@ -134,7 +132,7 @@ pnpm run build:pages
 pnpm run test:pages  # Google Chrome 필요
 ```
 
-[Release 워크플로](https://github.com/Clickin/aa-translate/actions/workflows/release.yml)는 `master` 푸시 또는 수동 실행 시 Windows·Linux x64용 Go 경량판과 Node SEA를 빌드하고 기동 검사를 합니다. **Artifacts**는 14일간 보관합니다. `v*` 태그 푸시 시에만 정식 릴리스와 GHCR Docker 이미지를 게시합니다. 자동 업데이트는 `v1.2.3` 형식의 태그를 비교하며 태그 없이 빌드한 실행 파일은 빌드 시각 이후의 정식 릴리스만 안내합니다.
+[Release 워크플로](https://github.com/Clickin/aa-translate/actions/workflows/release.yml)는 `master` 푸시 또는 수동 실행 시 Windows·Linux x64용 Go 경량판만 빌드하고 기동 검사를 합니다. **Artifacts**는 14일간 보관합니다. `v*` 태그 푸시 시에만 GitHub에 정식 릴리스를 게시합니다. 자동 업데이트는 `v1.2.3` 형식의 태그를 비교하며 태그 없이 빌드한 실행 파일은 빌드 시각 이후의 정식 릴리스만 안내합니다.
 
 </details>
 

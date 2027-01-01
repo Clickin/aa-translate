@@ -14,6 +14,16 @@ interface Version {
 
 const changelogData: Version[] = [
   {
+    version: "0.3.0",
+    date: "2027.01.01",
+    changes: [
+      "Windows·Linux x64용 Go 경량판만 배포합니다. 기존 Node 사용자도 Go 실행 파일을 내려받아 같은 작업 폴더에서 실행할 수 있습니다.",
+      "서버가 시작되면 접속 링크를 표시하고 기본 브라우저를 한 번 엽니다.",
+      "프로필을 저장할 때 동시 변경을 막고 직전 파일을 백업합니다. 서버 출처가 바뀌면 API 키를 다시 입력해야 합니다.",
+      "Windows 문서의 선택 번역 위치와 수동 교정 후 되돌리기 문제를 수정했습니다.",
+    ],
+  },
+  {
     version: "0.2.0",
     date: "2026.12.28",
     changes: [
