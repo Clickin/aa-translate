@@ -737,7 +737,15 @@ function App() {
             <option value="hdtrans">hdTrans · 기계번역</option>
           </select>
           <Show when={content()}>
-            <div class="flex gap-1 text-xs" aria-live="polite">
+            <div class="flex flex-wrap gap-1 text-xs" aria-live="polite">
+              <button
+                class="aa-button flex items-center gap-1 rounded px-2 py-1.5"
+                onClick={handleDownload}
+                title="현재 문서 다운로드"
+              >
+                <Download class="size-4" />
+                TXT 다운로드
+              </button>
               <button
                 class="aa-button rounded px-2 py-1.5"
                 title="현재 문서 전체 복사 (미번역 부분 포함)"

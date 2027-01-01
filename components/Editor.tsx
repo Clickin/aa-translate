@@ -40,14 +40,41 @@ export const Editor = (props: EditorProps) => {
     top: number;
     above: boolean;
   }>();
-  const dismiss = () => setPreview(undefined);
-  const showReview = (id: string, x: number, y: number) => {
+  const [copied, setCopied] = createSignal(false);
+  let closeTimer: number;
+  const keepOpen = () => window.clearTimeout(closeTimer);
+  const dismiss = () => {
+    keepOpen();
+    setPreview(undefined);
+  };
+  const leaveReview = (event: PointerEvent) => {
+    if (event.pointerType === "touch" || event.buttons) return;
+    keepOpen();
+    closeTimer = window.setTimeout(dismiss, 300);
+  };
+  const blurReview = (event: FocusEvent) => {
+    if (!(event.relatedTarget instanceof Element && event.relatedTarget.closest("#aa-review")))
+      dismiss();
+  };
+  const copyOriginal = async (text: string) => {
+    const current = preview();
+    try {
+      await navigator.clipboard.writeText(text);
+      if (preview() === current) setCopied(true);
+    } catch {
+      alert("복사하지 못했습니다. 팝업에서 원문을 직접 선택해 복사하세요.");
+    }
+  };
+  const showReview = (id: string, x: number, y: number, anchor?: DOMRect) => {
+    keepOpen();
+    setCopied(false);
     const above = y > window.innerHeight / 2;
     setPreview({
       id,
       mode: props.viewMode,
       left: Math.max(8, Math.min(x, window.innerWidth - 416)),
-      top: above ? y - 20 : y + 24,
+      // Overlap the edge by one pixel so rounding cannot expose the next line on the way in.
+      top: anchor ? (above ? anchor.top + 1 : anchor.bottom - 1) : y + (above ? -20 : 24),
       above,
     });
   };
@@ -55,15 +82,19 @@ export const Editor = (props: EditorProps) => {
     onPointerEnter: (e: PointerEvent) => {
       const el = e.currentTarget as HTMLElement;
       if (!dragState && !e.buttons && el.dataset.review)
-        showReview(el.dataset.review, e.clientX, e.clientY);
+        showReview(el.dataset.review, e.clientX - 48, e.clientY, el.getBoundingClientRect());
     },
-    onPointerLeave: dismiss,
+    onPointerLeave: leaveReview,
     onFocus: (e: FocusEvent) => {
       const el = e.currentTarget as HTMLElement;
       const rect = el.getBoundingClientRect();
-      if (el.dataset.review) showReview(el.dataset.review, rect.left, rect.top);
+      if (el.dataset.review) showReview(el.dataset.review, rect.left, rect.top, rect);
     },
-    onBlur: dismiss,
+    onBlur: blurReview,
+    onKeyDown: (event: KeyboardEvent) => {
+      if (event.key === "Enter" && (event.currentTarget as HTMLElement).dataset.review)
+        document.querySelector<HTMLButtonElement>("#aa-review button")?.focus();
+    },
   };
   let worker: Worker | undefined;
   let requestId = 0;
@@ -126,6 +157,7 @@ export const Editor = (props: EditorProps) => {
     window.addEventListener("keydown", onKeyDown);
     return () => {
       window.removeEventListener("keydown", onKeyDown);
+      keepOpen();
       worker?.terminate();
     };
   });
@@ -275,16 +307,30 @@ export const Editor = (props: EditorProps) => {
       <Show when={preview()?.mode === props.viewMode && pairs().get(preview().id)}>
         {(pair) => (
           <div
-            role="tooltip"
+            role="group"
+            aria-label="원문 검수"
+            tabindex="-1"
+            onPointerEnter={keepOpen}
+            onPointerLeave={leaveReview}
+            onFocusOut={blurReview}
             id="aa-review"
-            class="aa-panel fixed z-[60] max-h-[40vh] w-[min(25rem,calc(100vw-1rem))] overflow-auto rounded-md border p-3 text-sm shadow-xl whitespace-pre-wrap break-words pointer-events-none"
+            class="aa-panel fixed z-[60] max-h-[40vh] w-[min(25rem,calc(100vw-1rem))] overflow-auto rounded-md border p-3 text-sm shadow-xl whitespace-pre-wrap break-words select-text"
             style={{
               left: preview().left + "px",
               top: preview().top + "px",
               transform: preview().above ? "translateY(-100%)" : "none",
             }}
           >
-            <div class="aa-muted mb-1 text-xs">원문</div>
+            <div class="aa-muted mb-1 flex items-center gap-2 text-xs">
+              원문
+              <button
+                class="aa-button rounded px-2 py-1"
+                aria-live="polite"
+                onClick={() => copyOriginal(pair().original)}
+              >
+                {copied() ? "복사됨" : "원문 복사"}
+              </button>
+            </div>
             <div lang="ja" class="aa-title">
               {pair().original}
             </div>
@@ -330,7 +376,7 @@ export const Editor = (props: EditorProps) => {
             value={props.content}
             readonly={props.busy}
             onInput={handleRawChange}
-            onBlur={dismiss}
+            onBlur={blurReview}
             onSelect={handleSelect}
             onMouseUp={handleSelect}
             onKeyUp={handleSelect}

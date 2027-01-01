@@ -137,6 +137,11 @@ try {
   await checkCopy("원문", source);
   await page.setViewportSize({ width: 375, height: 667 });
   assert.notEqual(await tools.evaluate((el) => getComputedStyle(el).position), "fixed");
+  const download = page.getByRole("button", { name: "TXT 다운로드", exact: true });
+  assert.ok(await download.evaluate((button) => button.getBoundingClientRect().right <= innerWidth));
+  const file = page.waitForEvent("download");
+  await download.click();
+  assert.equal((await file).suggestedFilename(), "aa_translated.txt");
   await page.getByRole("button", { name: "파일", exact: true }).click();
   await page.getByRole("button", { name: "PNG", exact: true }).waitFor({ timeout: 2500 });
   assert.ok(
@@ -144,11 +149,18 @@ try {
   );
   await page.keyboard.press("Escape");
   await page.setViewportSize({ width: 1280, height: 720 });
-  const tooltip = page.getByRole("tooltip");
+  const tooltip = page.getByRole("group", { name: "원문 검수" });
   const translated = page.locator(".aa-aa-translated").filter({ hasText: "학우입니다." });
   await translated.hover();
   await tooltip.getByText("学生です。", { exact: true }).waitFor({ timeout: 3000 });
   await tooltip.getByText("학우입니다.", { exact: true }).waitFor();
+  const copyOriginal = tooltip.getByRole("button", { name: "원문 복사", exact: true });
+  const box = (await copyOriginal.boundingBox())!;
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2, { steps: 20 });
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await tooltip.getByText("복사됨").waitFor({timeout: 3000});
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "学生です。");
+  assert.equal(await dragText("#aa-review [lang=ja]", 0, 2), "学生");
   await page.keyboard.press("Escape");
   await tooltip.waitFor({ state: "hidden" });
   await log.getByText(/hdTrans · 일괄 번역 .*건 완료/).waitFor();
@@ -171,6 +183,10 @@ try {
   await page.getByTitle("읽기 전용 뷰어 모드").click();
   await page.locator("[data-review]").filter({ hasText: "스승님입니다." }).focus();
   await tooltip.getByText("先生です。", { exact: true }).waitFor({ timeout: 3000 });
+  await page.keyboard.press("Enter");
+  assert.ok(await copyOriginal.evaluate((button) => button === document.activeElement));
+  await page.keyboard.press("Enter");
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "先生です。");
   await page.getByTitle("텍스트 편집 모드").click();
   const editor = page.locator("textarea:visible");
   const undo = page.getByRole("button", { name: "되돌리기", exact: true });
@@ -189,6 +205,8 @@ try {
   );
   await editor.evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(4, 5));
   await tooltip.getByText("今日は本を読みます。", { exact: true }).waitFor({ timeout: 3000 });
+  await copyOriginal.click({ timeout: 3000 });
+  assert.equal(await page.evaluate(() => navigator.clipboard.readText()), "今日は本を読みます。");
   await page.getByTitle("자동 감지 번역 모드").click();
   await page.reload();
   await page.locator(".aa-aa-translated").filter({ hasText: "오늘은 책을 읽습니다." }).hover();

@@ -14,6 +14,14 @@ interface Version {
 
 const changelogData: Version[] = [
   {
+    version: "0.3.1",
+    date: "2027.01.01",
+    changes: [
+      "원문 검수 팝업에서 대사 원문을 복사하거나 검색할 부분만 드래그해 복사할 수 있습니다.",
+      "화면 상단에 TXT 다운로드 버튼을 추가했습니다.",
+    ],
+  },
+  {
     version: "0.3.0",
     date: "2027.01.01",
     changes: [
