@@ -1,5 +1,5 @@
 import { logEvent, errorReason } from "./diagnostics";
-import { findBalancedJsonValues } from "../src/shared/provider-utils";
+import { batchItems, findBalancedJsonValues } from "../src/shared/provider-utils";
 
 const japanese = /[\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Han}]/u;
 const toolOutput =
@@ -21,20 +21,9 @@ export const isPermanentProviderError = (error: unknown) => {
   );
 };
 
-// Unlike the shared permissive parser, never coerce non-strings or discard extra indices.
 const batchValues = (raw: string, count: number): unknown[] => {
-  const parsed = findBalancedJsonValues(raw).at(-1);
-  if (!parsed || typeof parsed !== "object") return [];
-  const indexed = parsed as Record<string, unknown>;
-  const keys = Object.keys(indexed);
-  let values: unknown[];
-  if (keys.length === 1 && Array.isArray(indexed.translations)) {
-    values = indexed.translations;
-  } else {
-    if (keys.length !== count || keys.some((key, i) => key !== String(i))) return [];
-    values = Object.values(indexed);
-  }
-  if (values.length !== count) return [];
+  const values = batchItems(findBalancedJsonValues(raw).at(-1), count);
+  if (!values) return [];
   // A tool envelope around JSON is not a translation. Inline markers can be isolated by index.
   if (
     hasToolOutput(raw) &&

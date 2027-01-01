@@ -71,3 +71,29 @@ func TestLocalAPI(t *testing.T) {
 	}
 	call("DELETE", path, "", 204)
 }
+
+func TestJobCapacityProtectsRunningJobs(t *testing.T) {
+	s := &server{jobs: make(map[string]job), profiles: newProfileStore(t.TempDir())}
+	for i := range 100 {
+		id := fmt.Sprint(i)
+		s.order = append(s.order, id)
+		s.jobs[id] = job{ID: id, Status: "running"}
+	}
+	submit := func() int {
+		w := httptest.NewRecorder()
+		s.translation(w, httptest.NewRequest("POST", "/api/translation-jobs", strings.NewReader(`{}`)))
+		return w.Code
+	}
+	if submit() != 503 {
+		t.Fatal("expected overload response")
+	}
+	s.jobs["1"] = job{ID: "1", Status: "completed"}
+	if submit() != 202 {
+		t.Fatal("expected completed job to be evicted")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if len(s.jobs) != 100 || s.jobs["0"].Status != "running" || s.jobs["1"].ID != "" {
+		t.Fatal("wrong job evicted")
+	}
+}

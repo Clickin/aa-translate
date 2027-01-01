@@ -21,7 +21,6 @@ interface TranslationJob {
   status: TranslationJobStatus;
   result?: unknown;
   error?: string;
-  createdAt: number;
 }
 
 const MAX_TRANSLATION_JOBS = 100;
@@ -74,18 +73,6 @@ export const createApp = (options: AppOptions = {}) => {
       }
     });
   }
-
-  const rememberJob = (job: TranslationJob) => {
-    translationJobs.set(job.id, job);
-    if (translationJobs.size <= MAX_TRANSLATION_JOBS) {
-      return;
-    }
-
-    const oldest = [...translationJobs.values()].sort((a, b) => a.createdAt - b.createdAt)[0];
-    if (oldest) {
-      translationJobs.delete(oldest.id);
-    }
-  };
 
   const runTranslationJob = async (job: TranslationJob, body: TranslationJobRequest) => {
     job.status = 'running';
@@ -189,9 +176,13 @@ export const createApp = (options: AppOptions = {}) => {
     const job: TranslationJob = {
       id: globalThis.crypto.randomUUID(),
       status: 'queued',
-      createdAt: Date.now(),
     };
-    rememberJob(job);
+    if (translationJobs.size >= MAX_TRANSLATION_JOBS) {
+      const finished = [...translationJobs.values()].find((item) => item.status === 'completed' || item.status === 'failed');
+      if (!finished) return c.json({ error: '번역 작업이 가득 찼습니다. 잠시 후 다시 시도하세요.' }, 503);
+      translationJobs.delete(finished.id);
+    }
+    translationJobs.set(job.id, job);
     void runTranslationJob(job, body);
     return c.json({ id: job.id, status: job.status }, 202);
   });

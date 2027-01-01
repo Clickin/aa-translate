@@ -90,7 +90,7 @@ try {
   await page.locator("#file-upload").setInputFiles({
     name: "aa.txt",
     mimeType: "text/plain",
-    buffer: Buffer.from(source),
+    buffer: Buffer.from(source.replaceAll("\n", "\r\n")),
   });
   await page.getByText("今日は本を読みます。", { exact: true }).first().waitFor();
   assert.equal(
@@ -173,7 +173,10 @@ try {
   await tooltip.getByText("先生です。", { exact: true }).waitFor({ timeout: 3000 });
   await page.getByTitle("텍스트 편집 모드").click();
   const editor = page.locator("textarea:visible");
+  const undo = page.getByRole("button", { name: "되돌리기", exact: true });
+  await undo.waitFor();
   await editor.fill("今日は本を読みます。");
+  await undo.waitFor({ state: "hidden" });
   await editor.selectText();
   await page.getByRole("button", { name: "번역", exact: true }).click();
   await page.waitForFunction(

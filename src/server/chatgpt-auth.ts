@@ -1,5 +1,6 @@
+import { withFileLock } from "./private-file.js";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
-import { readSession, saveSession, withSessionLock, type Session } from "./chatgpt-session.js";
+import { readSession, saveSession, type Session } from "./chatgpt-session.js";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -191,7 +192,7 @@ export class ChatGPTAccounts {
           ? payload.email.replace(/^(.).*@/, "$1***@")
           : `ChatGPT · ${id.slice(0, 8)}`;
       const file = this.path(id) + ".session";
-      await withSessionLock(file, async () => {
+      await withFileLock(file, async () => {
         if (this.pending.get(id) !== attempt) throw new Error("cancelled");
         await saveSession(file, {
           client,
@@ -212,7 +213,7 @@ export class ChatGPTAccounts {
     if (!saved) throw new Error(signedOut);
     if (usable(saved)) return saved;
 
-    return withSessionLock(file, async () => {
+    return withFileLock(file, async () => {
       // Another process may already have rotated the token while we waited.
       const session = await readSession(file);
       if (!session) throw new Error(signedOut);
@@ -261,7 +262,7 @@ export class ChatGPTAccounts {
     this.pending.delete(id);
     const file = this.path(id) + ".session";
     await mkdir(this.dir, { recursive: true, mode: 0o700 });
-    return withSessionLock(file, async () => {
+    return withFileLock(file, async () => {
       try {
         const session = await readSession(file);
         if (!session) return true;

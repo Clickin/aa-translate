@@ -145,11 +145,7 @@ function App() {
     localStorage.getItem("aat_notify_on_complete") !== "false",
   );
 
-  const historyStack: { prevContent: string; prevSegments: TextSegment[] }[] = [];
-  const [lastTranslated, setLastTranslated] = createSignal<{
-    original: string;
-    translated: string;
-  } | null>(null);
+  const [undo, setUndo] = createSignal<{ content: string; segments: TextSegment[] } | null>(null);
 
   const [profiles, setProfiles] = createSignal<TranslationProfile[]>([]);
   const [activeProfileId, setActiveProfileId] = createSignal<string | undefined>(
@@ -217,15 +213,14 @@ function App() {
   });
 
   const handleFileLoaded = (newContent: string, name: string) => {
-    setContent(newContent);
+    setContent(newContent.replace(/\r\n?/g, "\n"));
     setFileName(name);
     setSelection(null);
     setSegments([]);
-    historyStack.length = 0;
     // 내용이 비어있으면 자동으로 편집(raw) 모드로 전환
     setViewMode(newContent.trim() === "" ? "raw" : "smart");
     setDragMode(null);
-    setLastTranslated(null);
+    setUndo(null);
   };
 
   const updateStats = (usage: {
@@ -351,7 +346,6 @@ function App() {
         finish("결과 미적용 · 원문 또는 선택 변경", true);
         return;
       }
-      historyStack.push({ prevContent: originalContent, prevSegments: originalSegments });
       const isUnchanged = translatedText.trim() === range.text.trim();
 
       finish(isUnchanged ? "결과가 원문과 동일" : "완료", isUnchanged);
@@ -361,6 +355,7 @@ function App() {
 
       setContent(newContent);
       if (newContent !== originalContent) {
+        setUndo({ content: originalContent, segments: originalSegments });
         setSegments(
           editReviewedText(
             originalSegments,
@@ -371,8 +366,6 @@ function App() {
           ),
         );
       }
-
-      setLastTranslated({ original: range.text, translated: translatedText });
 
       if (!isUnchanged) {
         setSelection(null);
@@ -409,10 +402,9 @@ function App() {
   const applyBatch = (groups: TranslationGroup[], translations: string[]) => {
     const { result, completed } = applyTranslations(segments(), groups, translations);
     if (completed) {
-      historyStack.push({ prevContent: content(), prevSegments: segments() });
+      setUndo({ content: content(), segments: segments() });
       setSegments(result);
       setContent(result.map((segment) => segment.text).join(""));
-      setLastTranslated({ original: String(groups.length), translated: String(completed) });
     }
     if (completed !== groups.length) {
       alert(`${completed}/${groups.length}개 번역 완료. 미번역 대사는 선택된 채로 남겨두었습니다.`);
@@ -506,11 +498,12 @@ function App() {
   };
 
   const handleUndo = () => {
-    const last = historyStack.pop();
+    const last = undo();
     if (last) {
-      setContent(last.prevContent);
-      setSegments(last.prevSegments);
-      setLastTranslated(null);
+      setContent(last.content);
+      setSelection(null);
+      setSegments(last.segments);
+      setUndo(null);
     }
   };
 
@@ -536,8 +529,7 @@ function App() {
     setFileName("");
     setSelection(null);
     setSegments([]);
-    historyStack.length = 0;
-    setLastTranslated(null);
+    setUndo(null);
   };
 
   const activeProfile = createMemo(() =>
@@ -778,7 +770,7 @@ function App() {
           isTranslating={isTranslating() || (useHdTrans() && !localDictionaries())}
           onTranslate={handleRawTranslate}
           onClearSelection={() => setSelection(null)}
-          lastTranslation={lastTranslated()}
+          canUndo={!!undo()}
           onUndo={handleUndo}
           viewMode={viewMode()}
           onChangeViewMode={setViewMode}
@@ -799,7 +791,11 @@ function App() {
             onZoom={zoom}
             content={content()}
             fileName={fileName()}
-            onChange={setContent}
+            onChange={(value) => {
+              setUndo(null);
+              setSelection(null);
+              setContent(value);
+            }}
             onSelectionChange={setSelection}
             viewMode={viewMode()}
             segments={segments()}

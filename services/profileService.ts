@@ -1,3 +1,4 @@
+import { parseProfiles, sameEndpoint } from '../src/shared/profile-storage';
 import type { ProviderModelInfo, TranslationProfile, TranslationProfileInput } from '../types';
 import {
   listBrowserProfileModels,
@@ -46,16 +47,9 @@ const normalizeBrowserProfile = (profile: BrowserStoredProfile): BrowserStoredPr
 
 const readBrowserProfiles = (): BrowserStoredProfile[] => {
   const raw = globalThis.localStorage?.getItem(browserProfilesStorageKey);
-  if (!raw) {
-    return [defaultBrowserProfile];
-  }
-
-  try {
-    const parsed = JSON.parse(raw) as BrowserStoredProfile[];
-    return parsed.length > 0 ? parsed.map(normalizeBrowserProfile) : [defaultBrowserProfile];
-  } catch {
-    return [defaultBrowserProfile];
-  }
+  if (raw == null) return [defaultBrowserProfile];
+  const parsed = parseProfiles(raw);
+  return parsed.length > 0 ? parsed.map(normalizeBrowserProfile) : [defaultBrowserProfile];
 };
 
 const writeBrowserProfiles = (profiles: BrowserStoredProfile[]): void => {
@@ -134,7 +128,7 @@ export const saveProfile = async (profile: TranslationProfileInput & { id?: stri
       baseUrl: profile.baseUrl.trim(),
       model: profile.model.trim(),
       maxContextTokens: normalizeMaxContextTokens(profile.maxContextTokens),
-      apiKey: profile.apiKey?.trim() || existing?.apiKey,
+      apiKey: profile.apiKey?.trim() || (existing && sameEndpoint(existing, profile) ? existing.apiKey : undefined),
       isDefault: profile.isDefault ?? existing?.isDefault ?? profiles.length === 0,
     };
     const nextProfiles = existing

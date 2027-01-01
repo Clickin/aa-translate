@@ -1,4 +1,6 @@
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { withFileLock, writePrivateFile } from '../private-file.js';
+import { parseProfiles, sameEndpoint } from '../../shared/profile-storage.js';
+import { mkdir, readFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { efforts, parallelism } from '../../shared/chatgpt-settings.js';
 import type { TranslationProfileInput } from '../../../types.js';
@@ -11,9 +13,15 @@ const defaultProfile: StoredTranslationProfile = {
   provider: 'gemini',
   baseUrl: 'https://generativelanguage.googleapis.com',
   model: DEFAULT_GEMINI_MODEL,
-  apiKey: process.env.GEMINI_API_KEY || process.env.API_KEY,
   isDefault: true,
 };
+
+function withDefaultKey(profile: StoredTranslationProfile) {
+  if (!profile.apiKey && profile.id === defaultProfile.id && profile.provider === 'gemini' && profile.baseUrl === defaultProfile.baseUrl) {
+    return { ...profile, apiKey: process.env.GEMINI_API_KEY || process.env.API_KEY };
+  }
+  return profile;
+}
 
 const normalizeMaxContextTokens = (value?: number): number | undefined => {
   if (!Number.isFinite(value) || value === undefined) {
@@ -40,93 +48,81 @@ export class ProfileStore {
   }
 
   async list(): Promise<PublicTranslationProfile[]> {
-    return (await this.read()).map(publicProfile);
+    return (await this.load()).profiles.map(publicProfile);
   }
 
   async get(id?: string): Promise<StoredTranslationProfile> {
-    const profiles = await this.read();
+    const { profiles } = await this.load();
     const profile = id ? profiles.find((item) => item.id === id) : profiles.find((item) => item.isDefault);
     if (!profile) {
       throw new Error(id ? `Profile not found: ${id}` : 'Default profile not found.');
     }
-    return profile;
+    return withDefaultKey(profile);
   }
 
   async save(input: TranslationProfileInput): Promise<PublicTranslationProfile> {
-    const profiles = await this.read();
-    const profile: StoredTranslationProfile = {
-      id: globalThis.crypto.randomUUID(),
-      ...chatGPTSettings(input),
-      name: input.name.trim(),
-      provider: input.provider,
-      baseUrl: input.baseUrl.trim(),
-      model: input.model.trim(),
-      maxContextTokens: normalizeMaxContextTokens(input.maxContextTokens),
-      apiKey: input.provider === 'chatgpt' ? undefined : input.apiKey?.trim() || undefined,
-      isDefault: input.isDefault ?? profiles.length === 0,
-    };
-
-    const next = profile.isDefault ? profiles.map((item) => ({ ...item, isDefault: false })) : profiles;
-    next.push(profile);
-    await this.write(next);
-    return publicProfile(profile);
+    return this.upsert(undefined, input);
   }
 
   async update(id: string, input: TranslationProfileInput): Promise<PublicTranslationProfile> {
-    const profiles = await this.read();
-    const existing = profiles.find((item) => item.id === id);
-    if (!existing) {
-      throw new Error(`Profile not found: ${id}`);
-    }
+    return this.upsert(id, input);
+  }
 
-    if (existing.provider !== input.provider && (existing.provider === 'chatgpt' || input.provider === 'chatgpt')) throw new Error('ChatGPT는 별도 프로필로 등록하세요.');
-    const updated: StoredTranslationProfile = {
-      ...existing,
-      ...chatGPTSettings(input),
-      name: input.name.trim(),
-      provider: input.provider,
-      baseUrl: input.baseUrl.trim(),
-      model: input.model.trim(),
-      maxContextTokens: normalizeMaxContextTokens(input.maxContextTokens),
-      apiKey: input.provider === 'chatgpt' ? undefined : input.apiKey?.trim() || existing.apiKey,
-      isDefault: input.isDefault ?? existing.isDefault,
-    };
-
-    const next = profiles.map((item) => {
-      if (item.id === id) {
-        return updated;
+  private upsert(id: string | undefined, input: TranslationProfileInput) {
+    return this.change((profiles) => {
+      const existing = profiles.find((item) => item.id === id);
+      if (id !== undefined && !existing) throw new Error(`Profile not found: ${id}`);
+      if (existing && existing.provider !== input.provider && (existing.provider === 'chatgpt' || input.provider === 'chatgpt')) {
+        throw new Error('ChatGPT는 별도 프로필로 등록하세요.');
       }
-      return updated.isDefault ? { ...item, isDefault: false } : item;
+      const profile: StoredTranslationProfile = {
+        id: id ?? globalThis.crypto.randomUUID(),
+        ...chatGPTSettings(input),
+        name: input.name.trim(),
+        provider: input.provider,
+        baseUrl: input.baseUrl.trim(),
+        model: input.model.trim(),
+        maxContextTokens: normalizeMaxContextTokens(input.maxContextTokens),
+        apiKey: input.provider === 'chatgpt' ? undefined : input.apiKey?.trim() ||
+          (existing && sameEndpoint(existing, input) ? existing.apiKey : undefined),
+        isDefault: input.isDefault ?? existing?.isDefault ?? false,
+      };
+      if (profile.isDefault) for (const item of profiles) item.isDefault = false;
+      if (existing) profiles[profiles.indexOf(existing)] = profile;
+      else profiles.push(profile);
+      return publicProfile(profile);
     });
-    await this.write(next);
-    return publicProfile(updated);
   }
 
   async delete(id: string): Promise<void> {
-    const profiles = await this.read();
-    const next = profiles.filter((item) => item.id !== id);
-    if (next.length === profiles.length) {
-      throw new Error(`Profile not found: ${id}`);
-    }
-    if (next.length > 0 && !next.some((item) => item.isDefault)) {
-      next[0] = { ...next[0], isDefault: true };
-    }
-    await this.write(next);
+    await this.change((profiles) => {
+      const index = profiles.findIndex((item) => item.id === id);
+      if (index < 0) throw new Error(`Profile not found: ${id}`);
+      profiles.splice(index, 1);
+      if (profiles.length && !profiles.some((item) => item.isDefault)) profiles[0].isDefault = true;
+    });
   }
 
-  private async read(): Promise<StoredTranslationProfile[]> {
-    try {
-      const raw = await readFile(this.filePath, 'utf8');
-      const parsed = JSON.parse(raw) as StoredTranslationProfile[];
-      return parsed.length > 0 ? parsed.map(normalizeProfile) : [defaultProfile];
-    } catch {
-      return [defaultProfile];
-    }
+  private async load() {
+    const raw = await readFile(this.filePath).catch((error) => {
+      if (error.code !== 'ENOENT') throw error;
+    });
+    const parsed = raw ? parseProfiles(new TextDecoder('utf-8', { fatal: true }).decode(raw)) : [];
+    const profiles = parsed.length ? parsed.map(normalizeProfile) : [{ ...defaultProfile }];
+    return { raw, profiles };
   }
 
-  private async write(profiles: StoredTranslationProfile[]): Promise<void> {
-    await mkdir(dirname(this.filePath), { recursive: true });
-    await writeFile(this.filePath, JSON.stringify(profiles, null, 2), 'utf8');
+  private async change<T>(mutate: (profiles: StoredTranslationProfile[]) => T): Promise<T> {
+    await mkdir(dirname(this.filePath), { recursive: true, mode: 0o700 });
+    return withFileLock(this.filePath, async () => {
+      const { raw, profiles } = await this.load();
+      const result = mutate(profiles);
+      const data = JSON.stringify(profiles, null, 2);
+      parseProfiles(data);
+      if (raw) await writePrivateFile(this.filePath + '.bak', raw);
+      await writePrivateFile(this.filePath, data);
+      return result;
+    });
   }
 }
 
@@ -138,7 +134,7 @@ const publicProfile = (profile: StoredTranslationProfile): PublicTranslationProf
   model: profile.model.trim(),
   maxContextTokens: profile.maxContextTokens,
   ...chatGPTSettings(profile),
-  hasApiKey: Boolean(profile.apiKey),
+  hasApiKey: Boolean(withDefaultKey(profile).apiKey),
   isDefault: profile.isDefault,
 });
 

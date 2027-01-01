@@ -1,3 +1,4 @@
+import { sameEndpoint } from "../src/shared/profile-storage";
 import { logEvent, logFailure } from "../services/diagnostics";
 import { createEffect, createMemo, createSignal, For, Show } from "solid-js";
 import { CheckCircle2, RefreshCw, Save, Server, Trash2, X } from "@lucide/solid";
@@ -115,7 +116,7 @@ export const ProfileModal = (props: ProfileModalProps) => {
     props.profiles.find((profile) => profile.id === form().id),
   );
   const apiKeyPlaceholder = () => {
-    if (selectedProfile()?.hasApiKey) return "저장된 API 키 유지 (변경 시 입력)";
+    if (selectedProfile()?.hasApiKey && sameEndpoint(selectedProfile(), form())) return "저장된 API 키 유지 (변경 시 입력)";
     return isOpenAICompat() ? "선택 사항 (로컬 서버는 비워둘 수 있음)" : "API 키를 입력하세요";
   };
   createEffect(

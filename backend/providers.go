@@ -177,7 +177,14 @@ func parseIndexedBatch(raw string, count int, provider string) ([]string, error)
 		items, ok := value.([]any)
 		if !ok {
 			obj := value.(map[string]any)
-			if items, ok = obj["translations"].([]any); !ok {
+			if items, ok = obj["translations"].([]any); ok {
+				if len(obj) != 1 {
+					continue
+				}
+			} else {
+				if len(obj) != count {
+					continue
+				}
 				for i := range count {
 					v, exists := obj[strconv.Itoa(i)]
 					if !exists {
@@ -188,9 +195,14 @@ func parseIndexedBatch(raw string, count int, provider string) ([]string, error)
 			}
 		}
 		if len(items) == count {
-			result = make([]string, count)
+			candidate := make([]string, count)
 			for i, item := range items {
-				result[i] = fmt.Sprint(item)
+				if candidate[i], ok = item.(string); !ok {
+					break
+				}
+			}
+			if ok {
+				result = candidate
 			}
 		}
 	}

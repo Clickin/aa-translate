@@ -9,7 +9,6 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
-	"os"
 	"regexp"
 	"slices"
 	"strconv"
@@ -59,7 +58,6 @@ func providerJSON(ctx context.Context, p Profile, path string, body, out any) (i
 	if p.Provider == "gemini" {
 		base = geminiModelsURL
 		name = "Gemini"
-		key = cmp.Or(key, os.Getenv("GEMINI_API_KEY"), os.Getenv("API_KEY"))
 		if key == "" {
 			return 0, errors.New("Gemini API key is not configured for this profile.")
 		}

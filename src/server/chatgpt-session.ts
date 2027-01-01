@@ -1,8 +1,7 @@
 import { execFile } from "node:child_process";
-import { randomUUID } from "node:crypto";
-import { readFile, rename, rm, writeFile } from "node:fs/promises";
+import { writePrivateFile } from "./private-file.js";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
-import lockfile from "proper-lockfile";
 
 export interface Session {
   client: string;
@@ -62,25 +61,5 @@ export async function readSession(file: string): Promise<Session | undefined> {
 export async function saveSession(file: string, session: Session) {
   const data = Buffer.from(JSON.stringify(session));
   const bytes = process.platform === "win32" ? await dpapi(data, "Protect") : data;
-  const tmp = `${file}.${randomUUID()}.tmp`;
-  try {
-    await writeFile(tmp, bytes, { flag: "wx", mode: 0o600, flush: true });
-    await rename(tmp, file);
-  } finally {
-    await rm(tmp, { force: true });
-  }
-}
-
-// Serialize token rotation and logout across both executables, not just within one process.
-export async function withSessionLock<T>(file: string, fn: () => Promise<T>): Promise<T> {
-  const release = await lockfile.lock(file, {
-    realpath: false,
-    stale: 60000,
-    retries: { retries: 90, minTimeout: 30, maxTimeout: 500 },
-  });
-  try {
-    return await fn();
-  } finally {
-    await release();
-  }
+  await writePrivateFile(file, bytes);
 }

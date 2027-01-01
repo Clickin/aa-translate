@@ -157,3 +157,22 @@ func TestProfileStoreInvalidInput(t *testing.T) {
 		t.Error("updated missing profile")
 	}
 }
+
+func TestProfileBackupAndEndpointChange(t *testing.T) {
+	s := newProfileStore(t.TempDir())
+	p, err := s.Save("", json.RawMessage(localProfileInput))
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, err := os.ReadFile(s.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated, err := s.Save(p.ID, json.RawMessage(`{"name":"New","provider":"openai-compatible","baseUrl":"http://localhost:1234","model":"m"}`))
+	if err != nil || updated.APIKey != "" {
+		t.Fatal("key followed endpoint change", err)
+	}
+	if backup, err := os.ReadFile(s.path + ".bak"); err != nil || !bytes.Equal(before, backup) {
+		t.Fatal("missing previous version", err)
+	}
+}

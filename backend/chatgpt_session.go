@@ -6,8 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"sync"
-	"time"
 )
 
 type Session struct {
@@ -69,21 +67,7 @@ func saveSession(file string, session *Session) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(file), filepath.Base(file)+".*.tmp")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name())
-	if _, err = tmp.Write(data); err == nil {
-		err = tmp.Sync()
-	}
-	if closeErr := tmp.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), file)
+	return writePrivateFile(file, data)
 }
 
 func withSession(dir, id string, fn func(*Session) (*Session, error)) error {
@@ -110,106 +94,25 @@ func removeSession(dir, id string) error {
 	})
 }
 
-// proper-lockfile uses an empty sibling directory, refreshed every half-stale interval.
-const sessionLockStale = time.Minute
-
-func acquireSessionLock(lock string) (*os.File, error) {
-	delay := 30 * time.Millisecond
-	for attempt := 0; ; attempt++ {
-		err := os.Mkdir(lock, 0700)
-		if err == nil {
-			// Keep the directory identity even if a stale lock is taken over.
-			handle, err := os.Open(lock)
-			if err != nil {
-				os.Remove(lock)
-			}
-			return handle, err
-		}
-		if !errors.Is(err, os.ErrExist) || attempt == 90 {
-			return nil, err
-		}
-		info, err := os.Lstat(lock)
-		if errors.Is(err, os.ErrNotExist) {
-			continue
-		}
-		if err != nil {
-			return nil, err
-		}
-		if !info.IsDir() {
-			return nil, errors.New("ChatGPT 로그인 잠금 오류")
-		}
-		if time.Since(info.ModTime()) > sessionLockStale {
-			if err := os.Remove(lock); err != nil && !errors.Is(err, os.ErrNotExist) {
-				return nil, err
-			}
-			continue
-		}
-		time.Sleep(delay)
-		delay = min(2*delay, 500*time.Millisecond)
-	}
-}
-
 func withSessionLock(dir, id string, fn func() (*Session, error)) (err error) {
 	file, err := sessionPath(dir, id)
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
-	}
-	lock := file + ".lock"
-	handle, err := acquireSessionLock(lock)
-	if err != nil {
-		return err
-	}
-	owned := func() bool {
-		owner, err := handle.Stat()
+	return withFileLock(file, func(owned func() bool) error {
+		session, err := fn()
 		if err != nil {
-			return false
-		}
-		info, err := os.Lstat(lock)
-		return err == nil && os.SameFile(owner, info)
-	}
-	stop := make(chan struct{})
-	var heartbeat sync.WaitGroup
-	heartbeat.Go(func() {
-		ticker := time.NewTicker(sessionLockStale / 2)
-		defer ticker.Stop()
-		for {
-			select {
-			case <-stop:
-				return
-			case <-ticker.C:
-				now := time.Now()
-				if !owned() || os.Chtimes(lock, now, now) != nil {
-					return
-				}
-			}
-		}
-	})
-	defer func() {
-		close(stop)
-		heartbeat.Wait()
-		ours := owned()
-		handle.Close()
-		if ours {
-			if releaseErr := os.Remove(lock); err == nil {
-				err = releaseErr
-			}
-		}
-	}()
-	session, err := fn()
-	if err != nil {
-		return err
-	}
-	if !owned() {
-		return errors.New("ChatGPT 로그인 잠금 오류")
-	}
-	if session == nil {
-		if err := os.Remove(file); !errors.Is(err, os.ErrNotExist) {
 			return err
 		}
-		return nil
-	}
-	return saveSession(file, session)
+		if !owned() {
+			return errors.New("ChatGPT 로그인 잠금 오류")
+		}
+		if session == nil {
+			if err := os.Remove(file); !errors.Is(err, os.ErrNotExist) {
+				return err
+			}
+			return nil
+		}
+		return saveSession(file, session)
+	})
 }

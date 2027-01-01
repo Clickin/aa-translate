@@ -1,9 +1,14 @@
-import { writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import assert from "node:assert/strict";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { createApp } from "../src/server/app";
 import { ProfileStore } from "../src/server/profiles/store";
+
+const profileDir = await mkdtemp(join(tmpdir(), "aa-profiles-"));
+test.after(() => rm(profileDir, { recursive: true, force: true }));
+const profileFile = () => join(profileDir, crypto.randomUUID() + ".json");
 
 test("health endpoint returns ok", async () => {
   const app = createApp({ profiles: new ProfileStore("unused.json") });
@@ -13,9 +18,7 @@ test("health endpoint returns ok", async () => {
 });
 
 test("profile endpoint redacts api key", async () => {
-  const store = new ProfileStore(
-    join(process.env.TEMP || process.cwd(), `aa-translator-${crypto.randomUUID()}.json`),
-  );
+  const store = new ProfileStore(profileFile());
   await store.save({
     name: "Local",
     provider: "openai-compatible",
@@ -41,9 +44,7 @@ test("profile endpoint redacts api key", async () => {
 });
 
 test("default Gemini profile uses a current generateContent model", async () => {
-  const store = new ProfileStore(
-    join(process.env.TEMP || process.cwd(), `aa-translator-${crypto.randomUUID()}.json`),
-  );
+  const store = new ProfileStore(profileFile());
 
   const app = createApp({ profiles: store });
   const response = await app.request("/api/profiles");
@@ -58,7 +59,7 @@ test("default Gemini profile uses a current generateContent model", async () => 
 });
 
 test("stored profiles preserve explicit Gemini preview model ids", async () => {
-  const path = join(process.env.TEMP || process.cwd(), `aa-translator-${crypto.randomUUID()}.json`);
+  const path = profileFile();
   await writeFile(
     path,
     JSON.stringify([
@@ -87,7 +88,7 @@ test("stored profiles preserve explicit Gemini preview model ids", async () => {
 });
 
 test("stored profiles preserve explicit Gemini 2.5 model ids", async () => {
-  const path = join(process.env.TEMP || process.cwd(), `aa-translator-${crypto.randomUUID()}.json`);
+  const path = profileFile();
   await writeFile(
     path,
     JSON.stringify([
@@ -150,9 +151,7 @@ test("profile model discovery returns advertised OpenAI-compatible models", asyn
   };
 
   try {
-    const store = new ProfileStore(
-      join(process.env.TEMP || process.cwd(), `aa-translator-${crypto.randomUUID()}.json`),
-    );
+    const store = new ProfileStore(profileFile());
     const profile = await store.save({
       name: "Local",
       provider: "openai-compatible",
@@ -212,9 +211,7 @@ test("translation jobs complete asynchronously and split local batches by contex
   };
 
   try {
-    const store = new ProfileStore(
-      join(process.env.TEMP || process.cwd(), `aa-translator-${crypto.randomUUID()}.json`),
-    );
+    const store = new ProfileStore(profileFile());
     const profile = await store.save({
       name: "LM Studio",
       provider: "openai-compatible",
@@ -281,9 +278,7 @@ test("local async batch jobs accept reasoning text around JSON translations", as
     );
 
   try {
-    const store = new ProfileStore(
-      join(process.env.TEMP || process.cwd(), `aa-translator-${crypto.randomUUID()}.json`),
-    );
+    const store = new ProfileStore(profileFile());
     const profile = await store.save({
       name: "LM Studio",
       provider: "openai-compatible",
@@ -344,9 +339,7 @@ test("local async batch jobs use translated JSON when the model echoes the input
     );
 
   try {
-    const store = new ProfileStore(
-      join(process.env.TEMP || process.cwd(), `aa-translator-${crypto.randomUUID()}.json`),
-    );
+    const store = new ProfileStore(profileFile());
     const profile = await store.save({
       name: "LM Studio",
       provider: "openai-compatible",
@@ -406,9 +399,7 @@ test("local async batch jobs accept index-keyed JSON object translations", async
     );
 
   try {
-    const store = new ProfileStore(
-      join(process.env.TEMP || process.cwd(), `aa-translator-${crypto.randomUUID()}.json`),
-    );
+    const store = new ProfileStore(profileFile());
     const profile = await store.save({
       name: "LM Studio",
       provider: "openai-compatible",
@@ -475,9 +466,7 @@ test("local async batch jobs request structured output with an indexed JSON sche
   };
 
   try {
-    const store = new ProfileStore(
-      join(process.env.TEMP || process.cwd(), `aa-translator-${crypto.randomUUID()}.json`),
-    );
+    const store = new ProfileStore(profileFile());
     const profile = await store.save({
       name: "LM Studio",
       provider: "openai-compatible",
@@ -577,9 +566,7 @@ test("local async batch jobs fall back when json_schema response format is unsup
   };
 
   try {
-    const store = new ProfileStore(
-      join(process.env.TEMP || process.cwd(), `aa-translator-${crypto.randomUUID()}.json`),
-    );
+    const store = new ProfileStore(profileFile());
     const profile = await store.save({
       name: "LM Studio",
       provider: "openai-compatible",
@@ -645,9 +632,7 @@ test("local async batch jobs split large item counts before asking the model", a
   };
 
   try {
-    const store = new ProfileStore(
-      join(process.env.TEMP || process.cwd(), `aa-translator-${crypto.randomUUID()}.json`),
-    );
+    const store = new ProfileStore(profileFile());
     const profile = await store.save({
       name: "LM Studio",
       provider: "openai-compatible",
@@ -692,4 +677,55 @@ test("local async batch jobs split large item counts before asking the model", a
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("profile saves serialize, back up valid data and isolate keys", async (t) => {
+  const file = profileFile();
+  const store = new ProfileStore(file);
+  const old = process.env.GEMINI_API_KEY;
+  process.env.GEMINI_API_KEY = "environment-secret";
+  t.after(() => {
+    if (old === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = old;
+  });
+  assert.equal((await store.get()).apiKey, "environment-secret");
+  const input = {
+    name: "Local",
+    provider: "openai-compatible" as const,
+    baseUrl: "http://localhost",
+    model: "m",
+  };
+  const [saved] = await Promise.all([
+    store.save({ ...input, apiKey: "manual" }),
+    new ProfileStore(file).save({ ...input, name: "Other" }),
+  ]);
+  assert.equal((await store.list()).length, 3);
+  const data = await readFile(file, "utf8");
+  assert.ok(!data.includes("environment-secret"));
+  assert.equal(
+    (await store.update(saved.id, { ...input, baseUrl: "http://localhost/v1" })).hasApiKey,
+    true,
+  );
+  assert.equal(await readFile(file + ".bak", "utf8"), data);
+  assert.equal(
+    (await store.update(saved.id, { ...input, baseUrl: "http://localhost:9000" })).hasApiKey,
+    false,
+  );
+  const backup = await readFile(file + ".bak", "utf8");
+  await writeFile(file, "[{");
+  await assert.rejects(store.save(input));
+  assert.equal(await readFile(file, "utf8"), "[{");
+  assert.equal(await readFile(file + ".bak", "utf8"), backup);
+});
+
+test("full job queue preserves active translations", async () => {
+  const store = new ProfileStore("unused.json");
+  const blocked = new Promise<never>(() => {});
+  store.get = () => blocked;
+  const app = createApp({ profiles: store });
+  const submit = () => app.request("/api/translation-jobs", { method: "POST", body: "{}" });
+  const { id } = (await (await submit()).json()) as { id: string };
+  for (let i = 1; i < 100; i++) assert.equal((await submit()).status, 202);
+  assert.equal((await submit()).status, 503);
+  assert.equal((await app.request("/api/translation-jobs/" + id)).status, 200);
 });

@@ -17,6 +17,11 @@ import (
 )
 
 func TestIndexedBatch(t *testing.T) {
+	for _, raw := range []string{`[null]`, `[{}]`, `{"0":"a","1":"b"}`, `{"translations":["a"],"1":"b"}`} {
+		if _, err := parseIndexedBatch(raw, 1, "Test"); err == nil {
+			t.Errorf("accepted %s", raw)
+		}
+	}
 	for _, text := range []string{
 		`Input Array: ["こんにちは","世界"] Output: {"1":"둘","0":"하나"}`,
 		"```json\n{\"translations\":[\"하나\",\"둘\"]}\n```",
@@ -139,6 +144,10 @@ func TestGeminiProvider(t *testing.T) {
 			return providerReply(`{"usageMetadata":{"promptTokenCount":10,"candidatesTokenCount":2}}`)
 		})
 		p := Profile{Provider: "gemini", BaseURL: "https://not-google.invalid", Model: "models/flash"}
+		if _, err := listModels(t.Context(), nil, p); err == nil {
+			t.Fatal("unexpected environment key for custom profile")
+		}
+		p.APIKey = "key"
 		models, err := listModels(t.Context(), nil, p)
 		if err != nil || !slices.Equal(models.([]providerModel), []providerModel{{ID: "a", Name: "a"}, {ID: "z", Name: "Z"}}) {
 			t.Fatalf("models: %v %v", models, err)

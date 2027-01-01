@@ -98,3 +98,14 @@ test("browser OpenAI-compatible model discovery allows localhost without api key
     globalThis.fetch = originalFetch;
   }
 });
+
+test("batch parser rejects non-strings and surplus indices", () => {
+  for (const raw of [
+    "[null]",
+    "[{}]",
+    '{"0":"하나","1":"둘"}',
+    '{"translations":["하나"],"1":"둘"}',
+  ]) {
+    assert.throws(() => parseIndexedBatchTranslations(raw, 1, "Test"));
+  }
+});

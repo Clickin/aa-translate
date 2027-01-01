@@ -24,7 +24,7 @@ const calculateCost = (input: number, output: number): number => {
 };
 
 const getClient = (apiKey?: string) => {
-  const key = apiKey?.trim() || process.env.GEMINI_API_KEY || process.env.API_KEY;
+  const key = apiKey?.trim();
   if (!key) {
     throw new Error('Gemini API key is not configured for this profile.');
   }
@@ -86,6 +86,7 @@ export const translateBatchWithGemini = async (
   const chunks = splitBatchForGemini(options.texts);
 
   const translations: string[] = [];
+  let requestCount = 0;
   let inputTokens = 0;
   let outputTokens = 0;
 
@@ -99,6 +100,7 @@ export const translateBatchWithGemini = async (
       }
 
       const content = buildIndexedBatchContent(chunk, dictPrompt);
+      requestCount++;
       const response = await ai.models.generateContent({
         model: options.profile.model,
         contents: `${options.systemInstruction}
@@ -129,7 +131,7 @@ ${content}`,
     usage: {
       inputTokens,
       outputTokens,
-      requestCount: chunks.length,
+      requestCount,
       cost: calculateCost(inputTokens, outputTokens),
     },
   };

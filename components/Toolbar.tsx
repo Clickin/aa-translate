@@ -8,7 +8,7 @@ interface ToolbarProps {
   isTranslating: boolean;
   onTranslate: () => void;
   onClearSelection: () => void;
-  lastTranslation: { original: string; translated: string } | null;
+  canUndo: boolean;
   onUndo: () => void;
 
   viewMode: ViewMode;
@@ -185,9 +185,10 @@ export const Toolbar = (props: ToolbarProps) => {
         )}
       </div>
 
-      {props.lastTranslation && (
+      {props.canUndo && (
         <div class="flex items-center">
           <button
+            disabled={props.isTranslating}
             onClick={() => props.onUndo()}
             class="aa-button flex items-center gap-1.5 rounded px-2.5 py-1.5 text-xs font-medium transition-colors sm:text-sm"
           >

@@ -91,6 +91,16 @@ export const findBalancedJsonValues = (text: string): unknown[] => {
   return values;
 };
 
+export function batchItems(parsed: unknown, count: number): unknown[] | undefined {
+  if (!parsed || typeof parsed !== 'object') return;
+  const indexed = parsed as Record<string, unknown>;
+  const keys = Object.keys(indexed);
+  if (keys.length === 1 && Array.isArray(indexed.translations)) {
+    return indexed.translations.length === count ? indexed.translations : undefined;
+  }
+  if (keys.length === count && keys.every((key, i) => key === String(i))) return Object.values(indexed);
+}
+
 export const parseIndexedBatchTranslations = (
   rawText: string | undefined,
   expectedLength: number,
@@ -100,32 +110,16 @@ export const parseIndexedBatchTranslations = (
     throw new Error(`${providerName} provider returned an empty batch response.`);
   }
 
-  const values = findBalancedJsonValues(rawText);
-  const candidates = values
-    .map((parsed) => {
-      if (Array.isArray(parsed)) {
-        return parsed;
-      }
-      if (!parsed || typeof parsed !== 'object') {
-        return null;
-      }
-
-      const object = parsed as Record<string, unknown> & { translations?: unknown };
-      if (Array.isArray(object.translations)) {
-        return object.translations;
-      }
-
-      const indexed = Array.from({ length: expectedLength }, (_, index) => object[String(index)]);
-      return indexed.every((value) => value !== undefined) ? indexed : null;
-    })
-    .filter((value): value is unknown[] => Boolean(value) && value.length === expectedLength);
-  const translations = candidates.at(-1);
+  const translations = findBalancedJsonValues(rawText)
+    .map((value) => batchItems(value, expectedLength))
+    .filter((items): items is string[] => items?.every((item) => typeof item === 'string'))
+    .at(-1);
 
   if (!translations) {
     throw new Error(`${providerName} provider batch response shape mismatch: expected ${expectedLength} translations.`);
   }
 
-  return translations.map(String);
+  return translations;
 };
 
 export const splitBatchByOpenAICompatibleContext = (

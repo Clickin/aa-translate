@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 )
@@ -159,8 +160,17 @@ func (s *server) translation(w http.ResponseWriter, r *http.Request) {
 	j := job{ID: rand.Text(), Status: "running"}
 	s.mu.Lock()
 	if len(s.order) >= 100 {
-		delete(s.jobs, s.order[0])
-		s.order = s.order[1:]
+		i := slices.IndexFunc(s.order, func(id string) bool {
+			status := s.jobs[id].Status
+			return status == "completed" || status == "failed"
+		})
+		if i < 0 {
+			s.mu.Unlock()
+			failure(w, 503, "번역 작업이 가득 찼습니다. 잠시 후 다시 시도하세요.")
+			return
+		}
+		delete(s.jobs, s.order[i])
+		s.order = slices.Delete(s.order, i, i+1)
 	}
 	s.order = append(s.order, j.ID)
 	s.jobs[j.ID] = j

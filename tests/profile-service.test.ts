@@ -288,6 +288,7 @@ test("browser profile update persists a manually entered model", async () => {
   try {
     const inserted = await saveProfile({
       name: "Local",
+      apiKey: "manual",
       provider: "openai-compatible",
       baseUrl: "http://localhost:1234",
       model: "llama3.1",
@@ -304,6 +305,13 @@ test("browser profile update persists a manually entered model", async () => {
     const profiles = await fetchProfiles();
 
     assert.equal(updated.model, "gemma-test");
+    assert.equal(updated.hasApiKey, true);
+    const moved = await saveProfile({ ...updated, baseUrl: "http://localhost:9000" });
+    assert.equal(moved.hasApiKey, false);
+    const key = "aa-translator.browser-profiles.v1";
+    storage.setItem(key, "[{");
+    await assert.rejects(saveProfile(updated), /손상/);
+    assert.equal(storage.getItem(key), "[{");
     assert.equal(profiles.find((profile) => profile.id === inserted.id)?.model, "gemma-test");
   } finally {
     __resetProfileServiceForTests();

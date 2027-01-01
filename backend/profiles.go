@@ -103,8 +103,7 @@ func (in profileInput) profile() (Profile, error) {
 	return p, nil
 }
 
-func (s *ProfileStore) read() ([]Profile, error) {
-	data, err := os.ReadFile(s.path)
+func decodeProfiles(data []byte, err error) ([]Profile, error) {
 	var records []profileInput
 	invalid := errors.New("Invalid profiles.json.")
 	if err == nil {
@@ -136,7 +135,7 @@ func (s *ProfileStore) read() ([]Profile, error) {
 func (s *ProfileStore) List() ([]Profile, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	profiles, err := s.read()
+	profiles, err := decodeProfiles(os.ReadFile(s.path))
 	for i, p := range profiles {
 		profiles[i] = p.withDefaultKey()
 	}
@@ -174,92 +173,113 @@ func (s *ProfileStore) Save(id string, data json.RawMessage) (Profile, error) {
 			return Profile{}, errors.New("Invalid profile baseUrl.")
 		}
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	profiles, err := s.read()
+	err = s.change(func(profiles []Profile) ([]Profile, error) {
+		if id == "" {
+			var uuid [16]byte
+			rand.Read(uuid[:])
+			uuid[6] = uuid[6]&0x0f | 0x40
+			uuid[8] = uuid[8]&0x3f | 0x80
+			p.ID = fmt.Sprintf("%x-%x-%x-%x-%x", uuid[:4], uuid[4:6], uuid[6:8], uuid[8:10], uuid[10:])
+			profiles = append(profiles, p)
+		} else {
+			i := slices.IndexFunc(profiles, func(old Profile) bool { return old.ID == id })
+			if i < 0 {
+				return nil, fmt.Errorf("Profile not found: %s", id)
+			}
+			old := profiles[i]
+			if (old.Provider == "chatgpt") != (p.Provider == "chatgpt") {
+				return nil, errors.New("ChatGPT는 별도 프로필로 등록하세요.")
+			}
+			p.ID = id
+			if p.APIKey == "" && sameEndpoint(old, p) {
+				p.APIKey = old.APIKey
+			}
+			if in.IsDefault == nil {
+				p.IsDefault = old.IsDefault
+			}
+			profiles[i] = p
+		}
+		if p.IsDefault {
+			for i := range profiles {
+				profiles[i].IsDefault = profiles[i].ID == p.ID
+			}
+		}
+		return profiles, nil
+	})
 	if err != nil {
-		return Profile{}, err
-	}
-	if id == "" {
-		var uuid [16]byte
-		rand.Read(uuid[:])
-		uuid[6] = uuid[6]&0x0f | 0x40
-		uuid[8] = uuid[8]&0x3f | 0x80
-		p.ID = fmt.Sprintf("%x-%x-%x-%x-%x", uuid[:4], uuid[4:6], uuid[6:8], uuid[8:10], uuid[10:])
-		profiles = append(profiles, p)
-	} else {
-		i := slices.IndexFunc(profiles, func(old Profile) bool { return old.ID == id })
-		if i < 0 {
-			return Profile{}, fmt.Errorf("Profile not found: %s", id)
-		}
-		old := profiles[i]
-		if (old.Provider == "chatgpt") != (p.Provider == "chatgpt") {
-			return Profile{}, errors.New("ChatGPT는 별도 프로필로 등록하세요.")
-		}
-		p.ID = id
-		if p.APIKey == "" {
-			p.APIKey = old.APIKey
-		}
-		if in.IsDefault == nil {
-			p.IsDefault = old.IsDefault
-		}
-		profiles[i] = p
-	}
-	if p.IsDefault {
-		for i := range profiles {
-			profiles[i].IsDefault = profiles[i].ID == p.ID
-		}
-	}
-	if err := s.write(profiles); err != nil {
 		return Profile{}, err
 	}
 	return p.withDefaultKey(), nil
 }
 
-func (s *ProfileStore) Delete(id string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	profiles, err := s.read()
-	if err != nil {
-		return err
+func sameEndpoint(a, b Profile) bool {
+	if a.Provider != b.Provider {
+		return false
 	}
-	i := slices.IndexFunc(profiles, func(p Profile) bool { return p.ID == id })
-	if i < 0 {
-		return fmt.Errorf("Profile not found: %s", id)
+	u, err := url.Parse(a.BaseURL)
+	v, otherErr := url.Parse(b.BaseURL)
+	if err != nil || otherErr != nil || u.Scheme != v.Scheme || !strings.EqualFold(u.Hostname(), v.Hostname()) {
+		return false
 	}
-	profiles = slices.Delete(profiles, i, i+1)
-	if len(profiles) > 0 && !slices.ContainsFunc(profiles, func(p Profile) bool { return p.IsDefault }) {
-		profiles[0].IsDefault = true
+	port := func(u *url.URL) string {
+		if u.Port() != "" {
+			return u.Port()
+		}
+		if u.Scheme == "https" {
+			return "443"
+		}
+		return "80"
 	}
-	return s.write(profiles)
+	return port(u) == port(v)
 }
 
-func (s *ProfileStore) write(profiles []Profile) error {
-	type storedProfile struct {
-		Profile
-		Key string `json:"apiKey,omitempty"`
-	}
-	records := make([]storedProfile, len(profiles))
-	for i, p := range profiles {
-		records[i] = storedProfile{p, p.APIKey}
-	}
-	dir := filepath.Dir(s.path)
-	if err := os.MkdirAll(dir, 0700); err != nil {
-		return err
-	}
-	file, err := os.CreateTemp(dir, ".profiles-*")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(file.Name())
-	encoder := json.NewEncoder(file)
-	encoder.SetIndent("", "  ")
-	err = encoder.Encode(records)
-	if closeErr := file.Close(); err == nil {
-		err = closeErr
-	}
-	if err != nil {
-		return err
-	}
-	return os.Rename(file.Name(), s.path)
+func (s *ProfileStore) Delete(id string) error {
+	return s.change(func(profiles []Profile) ([]Profile, error) {
+		i := slices.IndexFunc(profiles, func(p Profile) bool { return p.ID == id })
+		if i < 0 {
+			return nil, fmt.Errorf("Profile not found: %s", id)
+		}
+		profiles = slices.Delete(profiles, i, i+1)
+		if len(profiles) > 0 && !slices.ContainsFunc(profiles, func(p Profile) bool { return p.IsDefault }) {
+			profiles[0].IsDefault = true
+		}
+		return profiles, nil
+	})
+}
+
+func (s *ProfileStore) change(mutate func([]Profile) ([]Profile, error)) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return withFileLock(s.path, func(owned func() bool) error {
+		data, readErr := os.ReadFile(s.path)
+		profiles, err := decodeProfiles(data, readErr)
+		if err != nil {
+			return err
+		}
+		profiles, err = mutate(profiles)
+		if err != nil {
+			return err
+		}
+		type storedProfile struct {
+			Profile
+			Key string `json:"apiKey,omitempty"`
+		}
+		records := make([]storedProfile, len(profiles))
+		for i, p := range profiles {
+			records[i] = storedProfile{p, p.APIKey}
+		}
+		next, err := json.MarshalIndent(records, "", "  ")
+		if err != nil {
+			return err
+		}
+		if !owned() {
+			return errors.New("프로필 잠금 오류")
+		}
+		if readErr == nil {
+			if err := writePrivateFile(s.path+".bak", data); err != nil {
+				return err
+			}
+		}
+		return writePrivateFile(s.path, append(next, '\n'))
+	})
 }
