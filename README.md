@@ -132,7 +132,7 @@ pnpm run build:pages
 pnpm run test:pages  # Google Chrome 필요
 ```
 
-[Release 워크플로](https://github.com/Clickin/aa-translate/actions/workflows/release.yml)는 `master` 푸시 또는 수동 실행 시 Windows·Linux x64용 Go 경량판만 빌드하고 기동 검사를 합니다. **Artifacts**는 14일간 보관합니다. `v*` 태그 푸시 시에만 GitHub에 정식 릴리스를 게시합니다. 자동 업데이트는 `v1.2.3` 형식의 태그를 비교하며 태그 없이 빌드한 실행 파일은 빌드 시각 이후의 정식 릴리스만 안내합니다.
+[Release 워크플로](https://github.com/Clickin/aa-translate/actions/workflows/release.yml)는 `master` 푸시 또는 수동 실행 시 Windows·Linux x64용 Go 경량판만 빌드하고 기동 검사를 합니다. **Artifacts**는 14일간 보관합니다. `v*` 태그 푸시 시에만 GitHub에 Go 실행 파일을 게시하고 GHCR에 Docker 이미지(`ghcr.io/clickin/aa-translate`의 버전 태그와 `latest`)를 발행합니다. 자동 업데이트는 `v1.2.3` 형식의 태그를 비교하며 태그 없이 빌드한 실행 파일은 빌드 시각 이후의 정식 릴리스만 안내합니다.
 
 </details>
 
